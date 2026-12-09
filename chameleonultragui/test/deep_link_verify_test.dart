@@ -205,6 +205,20 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('link is ignored while a card write is running', (t) async {
+    await pumpApp(t);
+    await emit(t, 'cugui://cards');
+    appState(t).writeInProgress = true;
+    await emit(t, 'cugui://settings');
+    expect(find.byType(SavedCardsPage), findsOneWidget);
+    expect(find.byType(SettingsMainPage), findsNothing);
+    // Once the write has finished, links work again.
+    appState(t).writeInProgress = false;
+    await emit(t, 'cugui://settings');
+    expect(find.byType(SettingsMainPage), findsOneWidget);
+    await t.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('link is ignored while a dialog is open', (t) async {
     await pumpApp(t);
     await emit(t, 'chameleonultra://settings');

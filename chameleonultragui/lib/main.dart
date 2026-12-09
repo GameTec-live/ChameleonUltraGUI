@@ -89,6 +89,7 @@ class ChameleonGUIState extends ChangeNotifier {
 
   bool devMode = false;
   double? progress; // DFU
+  bool writeInProgress = false; // Card write running on the write page
 
   // Flashing easter egg
   bool easterEgg = false;
@@ -219,14 +220,18 @@ class _MainPageState extends State<MainPage> {
     if (target < 0) {
       return;
     }
-    // A sub-page or dialog is open on top of the main page: switching the page
-    // underneath would dispose the page that opened it, so ignore the link.
-    if (_navigatorKey.currentState?.canPop() ?? false) {
-      final log = Provider.of<ChameleonGUIState>(context, listen: false).log;
+    // A sub-page or dialog is open on top of the main page, or the page is
+    // writing a card: switching pages would dispose it, so ignore the link.
+    final appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    if (appState.writeInProgress ||
+        (_navigatorKey.currentState?.canPop() ?? false)) {
+      final log = appState.log;
       if (log != null) {
-        log.i('Deep link ignored, a sub-page or dialog is open: $uri');
+        log.i('Deep link ignored, a write, sub-page or dialog is active: $uri');
       } else {
-        debugPrint('Deep link ignored, a sub-page or dialog is open: $uri');
+        debugPrint(
+          'Deep link ignored, a write, sub-page or dialog is active: $uri',
+        );
       }
       return;
     }
