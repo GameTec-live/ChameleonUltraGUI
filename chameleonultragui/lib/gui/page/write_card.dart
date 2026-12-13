@@ -129,6 +129,17 @@ class WriteCardPageState extends State<WriteCardPage> {
   }
 
   Future<void> writeCard() async {
+    // Deep links must not switch pages (and dispose this one) mid-write.
+    var appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    appState.writeInProgress = true;
+    try {
+      await _writeCard();
+    } finally {
+      appState.writeInProgress = false;
+    }
+  }
+
+  Future<void> _writeCard() async {
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);
     var scaffoldMessenger = ScaffoldMessenger.of(context);
     var localizations = AppLocalizations.of(context)!;
