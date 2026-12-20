@@ -151,8 +151,10 @@ class CardReaderState extends State<MifareUltralightHelper> {
         }
       }
 
-      Uint8List pageData = await appState.communicator!
-          .send14ARaw(Uint8List.fromList([0x30, page]));
+      Uint8List pageData = await appState.communicator!.send14ARaw(
+        Uint8List.fromList([0x30, page]),
+        autoSelect: !withPassword,
+        keepRfField: withPassword);
       if (pageData.isNotEmpty) {
         cardData.add(Uint8List.fromList(pageData.slice(0, 4).toList()));
       } else {
