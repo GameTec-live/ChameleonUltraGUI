@@ -1,5 +1,6 @@
 import 'dart:isolate';
 import 'dart:typed_data';
+import 'dart:math' show min;
 
 import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
@@ -448,41 +449,36 @@ class StaticEncryptedKeysFilter {
   // Rewritten from staticnested_2x1nt_rf08s by Doegox
   // https://github.com/RfidResearchGroup/proxmark3/blob/master/tools/mfc/card_only/staticnested_2x1nt_rf08s.c
   static (List<int>, List<int>) filterKeys(
-      List<int> keys1, List<int> keys2, int nt1, int nt2) {
+    List<int> keys1,
+    List<int> keys2,
+    int nt1,
+    int nt2,
+  ) {
     _initLfsr16Table();
 
-    final List<int> seednt1 = [];
-    final List<bool> filterKeys1 = List<bool>.filled(keys1.length, false);
-    final List<bool> filterKeys2 = List<bool>.filled(keys2.length, false);
-
-    for (int i = 0; i < keys1.length; i++) {
-      seednt1.add(_computeSeednt16Nt32(nt1, keys1[i]));
+    final seeds1 = [for (final key in keys1) _computeSeednt16Nt32(nt1, key)];
+    final seeds2 = [for (final key in keys2) _computeSeednt16Nt32(nt2, key)];
+    // Seeds are 16-bit values. Direct membership uses 128 KiB and avoids
+    // hashing while retaining every matching occurrence in the original order.
+    final present1 = Uint8List(1 << 16);
+    final present2 = Uint8List(1 << 16);
+    for (final seed in seeds1) {
+      present1[seed] = 1;
+    }
+    for (final seed in seeds2) {
+      present2[seed] = 1;
     }
 
-    for (int j = 0; j < keys2.length; j++) {
-      int seednt2 = _computeSeednt16Nt32(nt2, keys2[j]);
-      for (int i = 0; i < keys1.length; i++) {
-        if (seednt2 == seednt1[i]) {
-          filterKeys1[i] = true;
-          filterKeys2[j] = true;
-        }
-      }
-    }
-
-    final List<int> filteredKeys1 = [];
-    final List<int> filteredKeys2 = [];
-
-    for (int i = 0; i < keys1.length; i++) {
-      if (filterKeys1[i]) {
-        filteredKeys1.add(keys1[i]);
-      }
-    }
-
-    for (int j = 0; j < keys2.length; j++) {
-      if (filterKeys2[j]) {
-        filteredKeys2.add(keys2[j]);
-      }
-    }
+    // Matching is by seed, not by key. Keep every matching occurrence in its
+    // original order, including duplicate keys and different keys sharing a seed.
+    final filteredKeys1 = [
+      for (var i = 0; i < keys1.length; i++)
+        if (present2[seeds1[i]] != 0) keys1[i],
+    ];
+    final filteredKeys2 = [
+      for (var i = 0; i < keys2.length; i++)
+        if (present1[seeds2[i]] != 0) keys2[i],
+    ];
 
     return (filteredKeys1, filteredKeys2);
   }
@@ -572,19 +568,33 @@ extension StaticEncryptedKeysFilterAsync on StaticEncryptedKeysFilter {
   }
 }
 
-Uint8List mfClassicGenerateFirstBlock(Uint8List uid, int sak, Uint8List atqa) {
+Uint8List mfClassicGenerateFirstBlock(
+    Uint8List uid, int sak, Uint8List atqa, bool vanitySak) {
   final block0 = Uint8List(16);
+  if (uid.length == 4) {
+    block0.setAll(8, [0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69]);
+  } else if (uid.length == 7) {
+    block0.setAll(10, [0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  }
+  return mfClassicPatchFirstBlock(block0, uid, sak, atqa, vanitySak);
+}
+
+// reference: https://github.com/RfidResearchGroup/proxmark3/blob/master/doc/magic_cards_notes.md#mifare-classic-block0
+// normalizes input block to 16 bytes long
+Uint8List mfClassicPatchFirstBlock(Uint8List originalBlock0, Uint8List uid,
+    int sak, Uint8List atqa, bool vanitySak) {
+  final block0 = Uint8List(16);
+  block0.setRange(0, min(originalBlock0.length, block0.length), originalBlock0);
+  final sakToStore = vanitySak ? sak | 0x80 : sak;
   if (uid.length == 4) {
     block0.setAll(0, uid);
     block0[4] = calculateBcc(uid);
-    block0[5] = sak + 0x80;
-    block0.setAll(6, atqa);
-    block0.setAll(8, [0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69]);
+    block0[5] = sakToStore;
+    block0.setAll(6, atqa.reversed);
   } else if (uid.length == 7) {
     block0.setAll(0, uid);
-    block0[7] = sak + 0x80;
-    block0.setAll(8, atqa);
-    block0.setAll(10, [0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    block0[7] = sakToStore;
+    block0.setAll(8, atqa.reversed);
   }
   return block0;
 }

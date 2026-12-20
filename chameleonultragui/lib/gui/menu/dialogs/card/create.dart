@@ -1,14 +1,17 @@
+import 'package:chameleonultragui/gui/component/ioprox_fields.dart';
+import 'package:chameleonultragui/gui/component/mifare/vanity_sak_checkbox.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
+import 'package:chameleonultragui/helpers/general.dart';
+import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
+import 'package:chameleonultragui/helpers/mifare_classic/vanity_sak.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
 import 'package:chameleonultragui/helpers/validators.dart';
-import 'package:flutter/material.dart';
-import 'package:chameleonultragui/helpers/general.dart';
-import 'package:chameleonultragui/sharedprefsprovider.dart';
-import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 import 'package:chameleonultragui/main.dart';
+import 'package:chameleonultragui/sharedprefsprovider.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
+import 'package:provider/provider.dart';
 
 // Localizations
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
@@ -38,9 +41,30 @@ class CardCreateMenuState extends State<CardCreateMenu> {
   TextEditingController issueLevelController = TextEditingController();
   TextEditingController oemController = TextEditingController();
 
+  final ioProxVersionController = TextEditingController();
+  final ioProxFacilityCodeController = TextEditingController();
+  final ioProxCardNumberController = TextEditingController();
+
+  @override
+  void dispose() {
+    ioProxVersionController.dispose();
+    ioProxFacilityCodeController.dispose();
+    ioProxCardNumberController.dispose();
+    super.dispose();
+  }
+
   Color pickerColor = Colors.deepOrange;
   Color currentColor = Colors.deepOrange;
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  bool vanitySak = false;
+
+  void refreshVanitySak() {
+    final vFromUid = mfClassicVanitySakFromUidHex(uidController.text);
+    if (vFromUid == null) {
+      return;
+    }
+    setState(() => vanitySak = vFromUid);
+  }
 
   List<Uint8List> generateMifareClassicBlocks() {
     final uid = hexToBytes(uidController.text);
@@ -80,7 +104,7 @@ class CardCreateMenuState extends State<CardCreateMenu> {
       ]));
     }
 
-    blocks[0] = mfClassicGenerateFirstBlock(uid, sak, atqa);
+    blocks[0] = mfClassicGenerateFirstBlock(uid, sak, atqa, vanitySak);
 
     return blocks;
   }
@@ -207,17 +231,19 @@ class CardCreateMenuState extends State<CardCreateMenu> {
               Visibility(
                 visible: selectedType != TagType.unknown,
                 child: Column(children: [
-                  TextFormField(
-                    controller: uidController,
-                    decoration: InputDecoration(
-                        labelText: localizations.uid,
-                        hintText:
-                            localizations.enter_something(localizations.uid)),
-                    inputFormatters: hexFormatter,
-                    validator: (value) => validateUid(
-                        value, localizations, selectedType,
-                        isCreate: true),
-                  ),
+                  if (selectedType != TagType.ioProx)
+                    TextFormField(
+                      controller: uidController,
+                      onChanged: (_) => refreshVanitySak(),
+                      decoration: InputDecoration(
+                          labelText: localizations.uid,
+                          hintText:
+                              localizations.enter_something(localizations.uid)),
+                      inputFormatters: hexFormatter,
+                      validator: (value) => validateUid(
+                          value, localizations, selectedType,
+                          isCreate: true),
+                    ),
                   Visibility(
                       visible: chameleonTagToFrequency(selectedType) !=
                           TagFrequency.lf,
@@ -239,6 +265,12 @@ class CardCreateMenuState extends State<CardCreateMenu> {
                                       fieldName: localizations.sak,
                                       required: true),
                         ),
+                        if (isMifareClassic(selectedType)) ...[
+                          const SizedBox(height: 8),
+                          VanitySakCheckbox(
+                              value: vanitySak,
+                              onChanged: (v) => setState(() => vanitySak = v!)),
+                        ],
                         const SizedBox(height: 20),
                         TextFormField(
                           controller: atqaController,
@@ -291,12 +323,18 @@ class CardCreateMenuState extends State<CardCreateMenu> {
                                   validateHex(value, localizations)),
                         ]
                       ])),
+                  if (selectedType == TagType.ioProx)
+                    IoProxFields(
+                      versionController: ioProxVersionController,
+                      facilityCodeController: ioProxFacilityCodeController,
+                      cardNumberController: ioProxCardNumberController,
+                    ),
                   if (selectedType == TagType.hidProx)
                     Column(children: [
                       const SizedBox(height: 20),
                       DropdownButton<int>(
                         value: int.tryParse(hidTypeController.text) ?? 1,
-                        items: List.generate(30, (index) => index + 1)
+                        items: hidProxFormats.keys
                             .map<DropdownMenuItem<int>>((int type) {
                           return DropdownMenuItem<int>(
                             value: type,
@@ -374,7 +412,13 @@ class CardCreateMenuState extends State<CardCreateMenu> {
             }
 
             String finalUid;
-            if (selectedType == TagType.hidProx) {
+            if (selectedType == TagType.ioProx) {
+              finalUid = IoProxCard.fromFields(
+                version: int.parse(ioProxVersionController.text),
+                facilityCode: int.parse(ioProxFacilityCodeController.text),
+                cardNumber: int.parse(ioProxCardNumberController.text),
+              ).toString();
+            } else if (selectedType == TagType.hidProx) {
               int hidType = int.parse(hidTypeController.text);
               int facilityCode = int.parse(facilityCodeController.text);
               int issueLevel = int.parse(issueLevelController.text);
@@ -416,7 +460,9 @@ class CardCreateMenuState extends State<CardCreateMenu> {
                     ? []
                     : isMifareUltralight(selectedType)
                         ? generateMifareUltralightBlocks()
-                        : generateMifareClassicBlocks();
+                        : isMifareClassic(selectedType)
+                            ? generateMifareClassicBlocks()
+                            : [];
 
             var tag = CardSave(
                 name: nameController.text,

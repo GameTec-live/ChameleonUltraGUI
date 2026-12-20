@@ -1,3 +1,4 @@
+import 'package:chameleonultragui/gui/component/ioprox_fields.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
 import 'package:chameleonultragui/helpers/validators.dart';
@@ -9,6 +10,8 @@ import 'package:provider/provider.dart';
 import 'package:chameleonultragui/main.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
+import 'package:chameleonultragui/helpers/mifare_classic/vanity_sak.dart';
+import 'package:chameleonultragui/gui/component/mifare/vanity_sak_checkbox.dart';
 
 // Localizations
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
@@ -40,6 +43,19 @@ class CardEditMenuState extends State<CardEditMenu> {
   TextEditingController issueLevelController = TextEditingController();
   TextEditingController oemController = TextEditingController();
 
+  final ioProxVersionController = TextEditingController();
+  final ioProxFacilityCodeController = TextEditingController();
+  final ioProxCardNumberController = TextEditingController();
+  IoProxCard? originalIoProxCard;
+
+  @override
+  void dispose() {
+    ioProxVersionController.dispose();
+    ioProxFacilityCodeController.dispose();
+    ioProxCardNumberController.dispose();
+    super.dispose();
+  }
+
   Color pickerColor = Colors.deepOrange;
   Color currentColor = Colors.deepOrange;
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
@@ -47,6 +63,26 @@ class CardEditMenuState extends State<CardEditMenu> {
   String originalUid = '';
   String originalSak = '';
   String originalAtqa = '';
+
+  bool vanitySak = false;
+  bool? originalVanitySak;
+  int originalUidBytes = 0;
+
+  bool get showVanitySak =>
+      mfClassicVanitySakVisibleInEdit(selectedType, widget.tagSave.data);
+
+  void refreshVanitySak() {
+    final vFromUid = mfClassicVanitySakFromUidHex(uidController.text);
+    if (vFromUid == null) {
+      return;
+    }
+    final bytes = uidController.text.replaceAll(' ', '').length ~/ 2;
+    setState(() {
+      vanitySak = bytes == originalUidBytes
+          ? (originalVanitySak ?? vFromUid)
+          : vFromUid;
+    });
+  }
 
   @override
   void initState() {
@@ -67,6 +103,15 @@ class CardEditMenuState extends State<CardEditMenu> {
       initHIDFields();
     }
 
+    if (selectedType == TagType.ioProx &&
+        hexToBytes(widget.tagSave.uid).length >= 4) {
+      final card = IoProxCard.fromUID(widget.tagSave.uid);
+      originalIoProxCard = card;
+      ioProxVersionController.text = card.version.toString();
+      ioProxFacilityCodeController.text = card.facilityCode.toString();
+      ioProxCardNumberController.text = card.cardNumber.toString();
+    }
+
     nameController.text = widget.tagSave.name;
     pickerColor = widget.tagSave.color;
     currentColor = widget.tagSave.color;
@@ -74,12 +119,24 @@ class CardEditMenuState extends State<CardEditMenu> {
     originalUid = widget.tagSave.uid;
     originalSak = bytesToHexSpace(u8ToBytes(widget.tagSave.sak));
     originalAtqa = bytesToHexSpace(widget.tagSave.atqa);
+    originalUidBytes = hexToBytes(widget.tagSave.uid).length;
+
+    if (showVanitySak) {
+      vanitySak = mfClassicVanitySakFromData(
+              uid: hexToBytes(widget.tagSave.uid),
+              sak: widget.tagSave.sak,
+              block0: widget.tagSave.data[0]) ??
+          mfClassicVanitySakFromUidHex(widget.tagSave.uid) ??
+          false;
+      originalVanitySak = vanitySak;
+    }
   }
 
   bool hasDataChanged() {
     return uidController.text != originalUid ||
         sakController.text != originalSak ||
-        atqaController.text != originalAtqa;
+        atqaController.text != originalAtqa ||
+        (originalVanitySak != null && vanitySak != originalVanitySak);
   }
 
   Future<bool> showUpdateDataDialog(BuildContext context) async {
@@ -113,6 +170,7 @@ class CardEditMenuState extends State<CardEditMenu> {
     required String sak,
     required String atqa,
     required List<Uint8List> originalData,
+    required bool vanitySak,
   }) {
     if (originalData.isEmpty) {
       return originalData;
@@ -121,8 +179,8 @@ class CardEditMenuState extends State<CardEditMenu> {
     List<Uint8List> updatedData = List<Uint8List>.from(originalData);
 
     if (isMifareClassic(selectedType)) {
-      updatedData[0] = mfClassicGenerateFirstBlock(
-          hexToBytes(uid), hexToBytes(sak)[0], hexToBytes(atqa));
+      updatedData[0] = mfClassicPatchFirstBlock(updatedData[0], hexToBytes(uid),
+          hexToBytes(sak)[0], hexToBytes(atqa), vanitySak);
     } else if (isMifareUltralight(selectedType)) {
       final newBlocks =
           mfUltralightGenerateFirstBlocks(hexToBytes(uid), selectedType);
@@ -245,6 +303,7 @@ class CardEditMenuState extends State<CardEditMenu> {
               ),
               const SizedBox(height: 8),
               DropdownButton<TagType>(
+                isExpanded: true,
                 value: selectedType,
                 items: getTagTypes()
                     .map<DropdownMenuItem<TagType>>((TagType type) {
@@ -261,6 +320,10 @@ class CardEditMenuState extends State<CardEditMenu> {
                       selectedType = newValue;
                       initCounterControllers();
                     });
+                    if (originalVanitySak == null) {
+                      refreshVanitySak();
+                      originalVanitySak = vanitySak;
+                    }
                   }
                   appState.changesMade();
                 },
@@ -268,16 +331,18 @@ class CardEditMenuState extends State<CardEditMenu> {
               Visibility(
                 visible: selectedType != TagType.unknown,
                 child: Column(children: [
-                  TextFormField(
-                    controller: uidController,
-                    decoration: InputDecoration(
-                        labelText: localizations.uid,
-                        hintText:
-                            localizations.enter_something(localizations.uid)),
-                    inputFormatters: hexFormatter,
-                    validator: (value) =>
-                        validateUid(value, localizations, selectedType),
-                  ),
+                  if (selectedType != TagType.ioProx)
+                    TextFormField(
+                      controller: uidController,
+                      onChanged: (_) => refreshVanitySak(),
+                      decoration: InputDecoration(
+                          labelText: localizations.uid,
+                          hintText:
+                              localizations.enter_something(localizations.uid)),
+                      inputFormatters: hexFormatter,
+                      validator: (value) =>
+                          validateUid(value, localizations, selectedType),
+                    ),
                   Visibility(
                       visible: chameleonTagToFrequency(selectedType) !=
                           TagFrequency.lf,
@@ -299,6 +364,13 @@ class CardEditMenuState extends State<CardEditMenu> {
                                       fieldName: localizations.sak,
                                       required: true),
                         ),
+                        if (showVanitySak) ...[
+                          const SizedBox(height: 8),
+                          VanitySakCheckbox(
+                            value: vanitySak,
+                            onChanged: (v) => setState(() => vanitySak = v!),
+                          ),
+                        ],
                         const SizedBox(height: 20),
                         TextFormField(
                           controller: atqaController,
@@ -378,12 +450,18 @@ class CardEditMenuState extends State<CardEditMenu> {
                           ],
                         ]
                       ])),
+                  if (selectedType == TagType.ioProx)
+                    IoProxFields(
+                      versionController: ioProxVersionController,
+                      facilityCodeController: ioProxFacilityCodeController,
+                      cardNumberController: ioProxCardNumberController,
+                    ),
                   if (selectedType == TagType.hidProx)
                     Column(children: [
                       const SizedBox(height: 20),
                       DropdownButton<int>(
                         value: int.tryParse(hidTypeController.text) ?? 1,
-                        items: List.generate(30, (index) => index + 1)
+                        items: hidProxFormats.keys
                             .map<DropdownMenuItem<int>>((int type) {
                           return DropdownMenuItem<int>(
                             value: type,
@@ -472,12 +550,27 @@ class CardEditMenuState extends State<CardEditMenu> {
                   sak: sakController.text,
                   atqa: atqaController.text,
                   originalData: widget.tagSave.data,
+                  vanitySak: vanitySak,
                 );
               }
             }
 
             String finalUid;
-            if (selectedType == TagType.hidProx) {
+            if (selectedType == TagType.ioProx) {
+              final card = IoProxCard.fromFields(
+                version: int.parse(ioProxVersionController.text),
+                facilityCode: int.parse(ioProxFacilityCodeController.text),
+                cardNumber: int.parse(ioProxCardNumberController.text),
+              );
+              final original = originalIoProxCard;
+              // Preserve scanned raw bytes and reserved data when only metadata changes.
+              finalUid = original != null &&
+                      original.version == card.version &&
+                      original.facilityCode == card.facilityCode &&
+                      original.cardNumber == card.cardNumber
+                  ? widget.tagSave.uid
+                  : card.toString();
+            } else if (selectedType == TagType.hidProx) {
               try {
                 int hidType = int.parse(hidTypeController.text);
                 int facilityCode = int.parse(facilityCodeController.text);

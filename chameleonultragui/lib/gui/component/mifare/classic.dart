@@ -1,3 +1,4 @@
+import 'package:chameleonultragui/gui/component/cancel_recovery.dart';
 import 'dart:typed_data';
 
 import 'package:chameleonultragui/gui/component/card_button.dart';
@@ -5,6 +6,7 @@ import 'package:chameleonultragui/gui/component/error_message.dart';
 import 'package:chameleonultragui/gui/component/key_check_marks.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/dictionary/export.dart';
 import 'package:chameleonultragui/gui/page/read_card.dart';
+import 'package:chameleonultragui/gui/menu/pages/dump_editor.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
@@ -160,6 +162,8 @@ class CardReaderState extends State<MifareClassicHelper> {
               value: widget.mfcInfo.recovery?.keyCheckProgress),
           const SizedBox(height: 12)
         ],
+        if (widget.mfcInfo.recovery!.operation.isRunning)
+          CancelRecovery(operation: widget.mfcInfo.recovery!.operation),
         if (widget.mfcInfo.state == MifareClassicState.recovery ||
             widget.mfcInfo.state == MifareClassicState.recoveryOngoing)
           _ResponsiveButtonGroup(children: [
@@ -175,7 +179,8 @@ class CardReaderState extends State<MifareClassicHelper> {
 
                               await widget.mfcInfo.recovery?.recoverKeys();
 
-                              if (widget.mfcInfo.recovery!.error.isNotEmpty) {
+                              if (widget.mfcInfo.recovery!.operation.wasCancelled ||
+                                  widget.mfcInfo.recovery!.error.isNotEmpty) {
                                 setState(() {
                                   widget.mfcInfo.state =
                                       MifareClassicState.recovery;
@@ -207,8 +212,8 @@ class CardReaderState extends State<MifareClassicHelper> {
 
                                   setState(() {
                                     widget.mfcInfo.recovery?.dumpProgress = 0;
-                                    widget.mfcInfo.state =
-                                        MifareClassicState.save;
+                                    widget.mfcInfo.state = widget.mfcInfo.recovery!.operation.wasCancelled
+                                        ? MifareClassicState.recovery : MifareClassicState.save;
                                   });
                                 } catch (_) {
                                   setState(() {
@@ -292,6 +297,12 @@ class CardReaderState extends State<MifareClassicHelper> {
                         await widget.mfcInfo.recovery!.checkKeys(
                             skipDefaultDictionary: skipDefaultDictionary);
 
+                        if (widget.mfcInfo.recovery!.operation.wasCancelled) {
+                          if (mounted) {
+                            setState(() => widget.mfcInfo.state = MifareClassicState.checkKeys);
+                          }
+                          return;
+                        }
                         if (widget.mfcInfo.recovery!.allKeysExists) {
                           // all keys exists
                           setState(() {
@@ -344,7 +355,8 @@ class CardReaderState extends State<MifareClassicHelper> {
 
                             setState(() {
                               widget.mfcInfo.recovery?.dumpProgress = 0;
-                              widget.mfcInfo.state = MifareClassicState.save;
+                              widget.mfcInfo.state = widget.mfcInfo.recovery!.operation.wasCancelled
+                                  ? MifareClassicState.dump : MifareClassicState.save;
                             });
                           } catch (_) {
                             setState(() {
@@ -372,6 +384,38 @@ class CardReaderState extends State<MifareClassicHelper> {
         _ResponsiveButtonGroup(
             centerOnly: true,
             children: [
+              ElevatedButton(
+                onPressed: () async {
+                  final viewCard = CardSave(
+                    uid: widget.hfInfo.uid,
+                    sak: hexToBytes(widget.hfInfo.sak)[0],
+                    atqa: hexToBytes(widget.hfInfo.atqa),
+                    name: dumpName,
+                    tag: mfClassicGetChameleonTagType(widget.mfcInfo.type),
+                    data: widget.mfcInfo.recovery!.cardData,
+                    ats: (widget.hfInfo.ats != localizations.no)
+                        ? hexToBytes(widget.hfInfo.ats)
+                        : Uint8List(0),
+                  );
+                  await showDialog(
+                    context: context,
+                    builder: (context) => DumpEditor(
+                      cardSave: viewCard,
+                      onSave: (data) {
+                        // Apply edits back so a later save uses the
+                        // modified dump without re-reading the card.
+                        widget.mfcInfo.recovery!.cardData = data;
+                      },
+                    ),
+                  );
+                  if (context.mounted) {
+                    setState(() {});
+                  }
+                },
+                style: customCardButtonStyle(appState),
+                child: Text(localizations.view_dump),
+              ),
+              const SizedBox(width: 8),
               ElevatedButton(
                 onPressed: () async {
                   await showDialog(

@@ -20,6 +20,27 @@
 
 #include "hardnested.h"
 
+#include "recovery_cancel.h"
+
+// Use platform atomics: cancellation can arrive while native workers are active.
+#if WIN32
+static volatile LONG recovery_cancelled = 0;
+FFI_PLUGIN_EXPORT void recovery_set_cancelled(int cancelled) {
+  InterlockedExchange(&recovery_cancelled, cancelled);
+}
+int recovery_is_cancelled(void) {
+  return InterlockedCompareExchange(&recovery_cancelled, 0, 0);
+}
+#else
+static int recovery_cancelled = 0;
+FFI_PLUGIN_EXPORT void recovery_set_cancelled(int cancelled) {
+  __atomic_store_n(&recovery_cancelled, cancelled, __ATOMIC_RELAXED);
+}
+int recovery_is_cancelled(void) {
+  return __atomic_load_n(&recovery_cancelled, __ATOMIC_RELAXED);
+}
+#endif
+
 #define MEM_CHUNK 10000
 #define TRY_KEYS 50
 
@@ -79,7 +100,7 @@ FFI_PLUGIN_EXPORT uint64_t *darkside(Darkside *data, uint32_t *outputKeyCount)
     dps[count].ar = data->items[count].ar;
   }
 
-  for (i = 0; i < count && *outputKeyCount == 0; i++)
+  for (i = 0; i < count && *outputKeyCount == 0 && !recovery_is_cancelled(); i++)
   {
     uint32_t nt = dps[i].nt;
     uint32_t nr = dps[i].nr;
@@ -152,11 +173,34 @@ int uint64_compare(const void *a, const void *b)
   return (*(uint64_t *)a > *(uint64_t *)b) - (*(uint64_t *)a < *(uint64_t *)b);
 }
 
+// Byte radix sorting avoids comparison callbacks for large candidate lists.
+// Sort all 64 bits, so this helper also handles non-key uint64_t values.
+static void sort_keys(uint64_t *keys, uint32_t size)
+{
+  uint64_t *scratch = size >= 1024 ? malloc((size_t)size * sizeof(*scratch)) : NULL;
+  if (!scratch) { qsort(keys, size, sizeof(*keys), uint64_compare); return; }
+  uint64_t *src = keys, *dst = scratch;
+  for (unsigned shift = 0; shift < 64; shift += 8) {
+    size_t offsets[256] = {0};
+    for (uint32_t i = 0; i < size; ++i) ++offsets[(src[i] >> shift) & 255];
+    size_t total = 0;
+    for (unsigned b = 0; b < 256; ++b) {
+      size_t count = offsets[b]; offsets[b] = total; total += count;
+    }
+    for (uint32_t i = 0; i < size; ++i) dst[offsets[(src[i] >> shift) & 255]++] = src[i];
+    uint64_t *tmp = src; src = dst; dst = tmp;
+  }
+  free(scratch);
+}
+
 uint64_t *most_frequent_uint64(uint64_t *keys, uint32_t size, uint32_t *outputKeyCount)
 {
+  *outputKeyCount = 0;
+  if (!size) return NULL;
   uint64_t i, maxFreq = 1, currentFreq = 1, currentItem = keys[0];
   uint64_t *output = calloc(size, sizeof(uint64_t));
-  qsort(keys, size, sizeof(uint64_t), uint64_compare);
+  if (!output) return NULL;
+  sort_keys(keys, size);
 
   for (i = 1; i < size; i++)
   {
@@ -239,31 +283,21 @@ FFI_PLUGIN_EXPORT uint64_t *static_encrypted_nested(StaticEncryptedNested *data,
 
   uint64_t *result_keys = (uint64_t *)calloc(1, KEY_SPACE_SIZE * sizeof(uint64_t));
 
-  struct Crypto1State *revstate, *revstate_start = NULL, *s = NULL;
+  struct Crypto1State *revstate, *revstate_start = NULL;
   uint64_t lfsr = 0;
   uint32_t ks1 = nt ^ nt_enc;
 
   revstate = lfsr_recovery32(ks1, nt ^ authuid);
   revstate_start = revstate;
-
-  s = crypto1_create(0);
+  if (!revstate || !result_keys) { free(revstate); free(result_keys); return NULL; }
 
   while ((revstate->odd != 0x0) || (revstate->even != 0x0))
   {
-    lfsr_rollback_word(revstate, nt ^ authuid, 0);
-    crypto1_get_lfsr(revstate, &lfsr);
-
-    // only filtering possibility: last parity bit ks in ks2
-    uint32_t ks2;
-    uint8_t lastpar1, lastpar2, kslastp;
-    crypto1_init(s, lfsr);
-    crypto1_word(s, nt ^ authuid, 0);
-    ks2 = crypto1_word(s, 0, 0);
-    lastpar1 = oddparity8(nt & 0xFF);
-    kslastp = (ks2 >> 24) & 1;
-    lastpar2 = (nt_par_enc & 1) ^ kslastp;
-    if (lastpar1 == lastpar2)
+    // Recovery states are already immediately after the nonce. The next
+    // filter bit is the keystream for its last parity bit: no replay needed.
+    if (oddparity8(nt & 0xFF) == ((nt_par_enc & 1) ^ crypto1_filter(revstate->odd)))
     {
+      lfsr = crypto1_rollback_key(revstate, nt ^ authuid);
       result_keys[(*outputKeyCount)++] = lfsr;
       if (*outputKeyCount == KEY_SPACE_SIZE)
       {
@@ -274,114 +308,47 @@ FFI_PLUGIN_EXPORT uint64_t *static_encrypted_nested(StaticEncryptedNested *data,
     revstate++;
   }
 
-  crypto1_destroy(s);
   crypto1_destroy(revstate_start);
   revstate_start = NULL;
   return result_keys;
 }
 
-// nested decrypt
+// Recover every candidate, growing geometrically instead of repeatedly copying
+// the entire list in fixed-size chunks. The caller consumes only keyCount items.
 static void nested_recover(RecPar *rp)
 {
-  struct Crypto1State *revstate, *revstate_start = NULL;
-  uint64_t lfsr = 0;
-  uint32_t i, kcount = 0;
-
+  uint32_t capacity = 0;
   rp->keyCount = 0;
   rp->keys = NULL;
 
-  for (i = rp->startPos; i < rp->endPos; i++)
+  for (uint32_t i = rp->startPos; i < rp->endPos && !recovery_is_cancelled(); ++i)
   {
-    uint32_t nt_probe = rp->pNK[i].ntp;
-    uint32_t ks1 = rp->pNK[i].ks1;
-    // And finally recover the first 32 bits of the key
-    revstate = lfsr_recovery32(ks1, nt_probe ^ rp->authuid);
-    if (revstate_start == NULL)
+    uint32_t input = rp->pNK[i].ntp ^ rp->authuid;
+    struct Crypto1State *states = lfsr_recovery32(rp->pNK[i].ks1, input);
+    if (!states) goto failed;
+    for (struct Crypto1State *state = states; state->odd | state->even; ++state)
     {
-      revstate_start = revstate;
-    }
-    while ((revstate->odd != 0x0) || (revstate->even != 0x0))
-    {
-      lfsr_rollback_word(revstate, nt_probe ^ rp->authuid, 0);
-      crypto1_get_lfsr(revstate, &lfsr);
-      // Allocate a new space for keys
-      if (((kcount % MEM_CHUNK) == 0) || (kcount >= rp->keyCount))
+      if (rp->keyCount == capacity)
       {
-        rp->keyCount += MEM_CHUNK;
-        // printf("New chunk by %d, sizeof %lu\n", kcount, key_count * sizeof(uint64_t));
-        void *tmp = realloc(rp->keys, rp->keyCount * sizeof(uint64_t));
-        if (tmp == NULL)
-        {
-          printf("Memory allocation error for pk->possibleKeys");
-          // exit(EXIT_FAILURE);
-          rp->keyCount = 0;
-          return;
-        }
-        rp->keys = (uint64_t *)tmp;
+        uint32_t next = capacity ? capacity * 2 : MEM_CHUNK;
+        void *keys = realloc(rp->keys, (size_t)next * sizeof(*rp->keys));
+        if (!keys) { free(states); goto failed; }
+        rp->keys = keys;
+        capacity = next;
       }
-      rp->keys[kcount] = lfsr;
-      kcount++;
-      revstate++;
+      rp->keys[rp->keyCount++] = crypto1_rollback_key(state, input);
     }
-    free(revstate_start);
-    revstate_start = NULL;
+    free(states);
   }
-  // Truncate
-  if (kcount != 0)
-  {
-    rp->keyCount = --kcount;
-    void *tmp = (uint64_t *)realloc(rp->keys, rp->keyCount * sizeof(uint64_t));
-    if (tmp == NULL)
-    {
-      printf("Memory allocation error for pk->possibleKeys");
-      // exit(EXIT_FAILURE);
-      rp->keyCount = 0;
-      return;
-    }
-    rp->keys = tmp;
-    return;
-  }
-  rp->keyCount = 0;
   return;
+
+failed:
+  free(rp->keys);
+  rp->keys = NULL;
+  rp->keyCount = 0;
 }
 
-uint64_t *nested_run(NtpKs1 *pNK, uint32_t sizePNK, uint32_t authuid, uint32_t *keyCount, uint32_t *outputKeyCount)
-{
-  *keyCount = 0;
-  *outputKeyCount = 0;
-
-  RecPar *pRPs = malloc(sizeof(RecPar));
-  if (pRPs == NULL)
-  {
-    return NULL;
-  }
-
-  pRPs->pNK = pNK;
-  pRPs->authuid = authuid;
-  pRPs->startPos = 0;
-  pRPs->endPos = sizePNK;
-
-  // start recover
-  nested_recover(pRPs);
-  *keyCount = pRPs->keyCount;
-
-  uint64_t *keys = NULL;
-  if (*keyCount != 0)
-  {
-    keys = malloc(*keyCount * sizeof(uint64_t));
-    if (keys != NULL)
-    {
-      memcpy(keys, pRPs->keys, pRPs->keyCount * sizeof(uint64_t));
-      free(pRPs->keys);
-      keys = most_frequent_uint64(keys, *keyCount, outputKeyCount);
-    }
-  }
-  free(pRPs);
-
-  return keys;
-}
-
-// Return 1 if the nonce is invalid else return 0
+// Check the three captured parity relations for a nonce hypothesis.
 static uint8_t valid_nonce(uint32_t Nt, uint32_t NtEnc, uint32_t Ks1, uint8_t *parity)
 {
   return (
@@ -394,14 +361,20 @@ static uint8_t valid_nonce(uint32_t Nt, uint32_t NtEnc, uint32_t Ks1, uint8_t *p
 
 FFI_PLUGIN_EXPORT uint64_t *nested(Nested *data, uint32_t *outputKeyCount)
 {
-  NtpKs1 *pNK = NULL;
-  uint32_t i, j = 0, m;
+  *outputKeyCount = 0;
+  // Repeated ciphertext provides no independent constraint on the key.
+  if (data->nt0_enc == data->nt1_enc) return NULL;
+
+  NtpKs1 pNK[2][29];
+  uint32_t counts[2] = {0};
+  uint32_t i, m;
   uint32_t nt1, nt2, nttest, ks1;
   uint8_t par_int;
   uint8_t par_arr[3] = {0x00};
 
   uint32_t authuid = data->uid;
-  uint32_t dist = data->dist;
+  // Weak nonces repeat every 65535 clocks; wrap the window at either end.
+  uint32_t start = (data->dist % 65535 + 65535 - 14) % 65535;
 
   // process all args.
   for (i = 0; i < 2; i++)
@@ -424,102 +397,128 @@ FFI_PLUGIN_EXPORT uint64_t *nested(Nested *data, uint32_t *outputKeyCount)
       par_arr[m] = (par_int >> m) & 0x01;
     }
     // Try to recover the keystream1
-    nttest = prng_successor(nt1, dist - 14);
-    for (m = dist - 14; m <= dist + 14; m += 1)
+    nttest = prng_successor(nt1, start);
+    for (m = 0; m < 29; m++)
     {
       ks1 = nt2 ^ nttest;
       if (valid_nonce(nttest, nt2, ks1, par_arr))
       {
-        ++j;
-        // append to list
-        void *tmp = realloc(pNK, sizeof(NtpKs1) * j);
-        pNK = tmp;
-        pNK[j - 1].ntp = nttest;
-        pNK[j - 1].ks1 = ks1;
+        pNK[i][counts[i]++] = (NtpKs1){.ntp = nttest, .ks1 = ks1};
       }
       nttest = prng_successor(nttest, 1);
     }
   }
 
-  uint32_t keyCount = 0;
-  uint64_t *keys = nested_run(pNK, j, authuid, &keyCount, outputKeyCount);
-  return keys;
-}
+  if (!counts[0] || !counts[1]) return NULL;
 
-FFI_PLUGIN_EXPORT uint64_t *static_nested(StaticNested *data, uint32_t *outputKeyCount)
-{
-  NtpKs1 *pNK = NULL;
-  uint32_t i;
-  uint32_t j = 0;
-  uint32_t nt1, nt2, nttest, ks1, dist = 0;
-
-  uint32_t authuid = data->uid;
-  uint8_t type = (uint8_t)data->key_type; // target key type
-  // process all args.
-  bool check_st_level_at_first_run = false;
-  for (i = 0; i < 2; i++)
+  RecPar captures[2] = {
+      {.pNK = pNK[0], .authuid = authuid, .endPos = counts[0]},
+      {.pNK = pNK[1], .authuid = authuid, .endPos = counts[1]},
+  };
+  for (i = 0; i < 2; ++i)
   {
-    if (i == 0)
-    {
-      nt1 = data->nt0;
-      nt2 = data->nt0_enc;
-    }
-    else
-    {
-      nt1 = data->nt1;
-      nt2 = data->nt1_enc;
-    }
-
-    if (!check_st_level_at_first_run)
-    {
-      if (nt1 == 0x01200145)
-      {
-        // There is no loophole in this generation.
-        // This tag can be decrypted with the default parameter value 160!
-        dist = 160; // st gen1
-      }
-      else if (nt1 == 0x009080A2)
-      { // st gen2
-        // We found that the gen2 tag is vulnerable too but parameter must be adapted depending on the attacked key
-        if (type == 0x61)
-        {
-          dist = 161;
-        }
-        else if (type == 0x60)
-        {
-          dist = 160;
-        }
-        else
-        {
-          return NULL;
-        }
-      }
-      else
-      {
-        return NULL;
-      }
-      check_st_level_at_first_run = true;
-    }
-
-    nttest = prng_successor(nt1, dist);
-    ks1 = nt2 ^ nttest;
-    ++j;
-    dist += 160;
-
-    void *tmp = realloc(pNK, sizeof(NtpKs1) * j);
-    if (tmp == NULL)
-    {
-      return NULL;
-    }
-
-    pNK = tmp;
-    pNK[j - 1].ntp = nttest;
-    pNK[j - 1].ks1 = ks1;
+    nested_recover(&captures[i]);
+    if (!captures[i].keyCount || recovery_is_cancelled()) goto failed;
+    sort_keys(captures[i].keys, captures[i].keyCount);
   }
 
-  uint32_t keyCount = 0;
-  uint64_t *keys = nested_run(pNK, j, authuid, &keyCount, outputKeyCount);
+  // A key must explain BOTH captures. Frequency ranking can return hundreds
+  // of thousands of singletons, or duplicates from just one capture, when
+  // the measured nonce distance does not match the card's actual timing.
+  uint32_t a = 0, b = 0, count = 0;
+  uint64_t *keys = captures[0].keys;
+  while (a < captures[0].keyCount && b < captures[1].keyCount)
+  {
+    uint64_t left = keys[a], right = captures[1].keys[b];
+    if (left < right) ++a;
+    else if (left > right) ++b;
+    else
+    {
+      if (!count || keys[count - 1] != left) keys[count++] = left;
+      ++a;
+      ++b;
+    }
+  }
+  free(captures[1].keys);
+  if (!count) { free(keys); return NULL; }
+  *outputKeyCount = count;
   return keys;
+
+failed:
+  free(captures[0].keys);
+  free(captures[1].keys);
+  return NULL;
+}
+
+// Gen-1 advances 160 clocks per authentication. Gen-2 variants can advance
+// 160 or 161: both the target authentication and the extra known-key
+// authentication before the second capture must be accounted for. Validate
+// each candidate against the second capture instead of ranking singletons.
+FFI_PLUGIN_EXPORT uint64_t *static_nested(StaticNested *data, uint32_t *outputKeyCount)
+{
+  *outputKeyCount = 0;
+  uint32_t max_step;
+  if (data->nt0 == 0x01200145) max_step = 160;
+  else if (data->nt0 == 0x009080A2) max_step = 161;
+  else return NULL;
+  if (data->nt1 != data->nt0 ||
+      (data->key_type != 0x60 && data->key_type != 0x61)) return NULL;
+
+  uint64_t *keys = NULL;
+  uint32_t count = 0, capacity = 0;
+  for (uint32_t first = 160; first <= max_step; ++first)
+  {
+    if (recovery_is_cancelled()) goto failed;
+    uint32_t nt0 = prng_successor(data->nt0, first);
+    uint32_t input = nt0 ^ data->uid;
+    struct Crypto1State *states = lfsr_recovery32(data->nt0_enc ^ nt0, input);
+    if (!states) goto failed;
+
+    uint32_t nt1[2];
+    for (uint32_t step = 160; step <= max_step; ++step)
+      nt1[step - 160] = prng_successor(data->nt1, first + step);
+
+    for (struct Crypto1State *state = states; state->odd | state->even; ++state)
+    {
+      if (recovery_is_cancelled()) { free(states); goto failed; }
+      uint64_t key = crypto1_rollback_key(state, input);
+      for (uint32_t step = 160; step <= max_step; ++step)
+      {
+        struct Crypto1State probe;
+        crypto1_init(&probe, key);
+        uint32_t nonce = nt1[step - 160];
+        if ((nonce ^ crypto1_word(&probe, nonce ^ data->uid, 0)) != data->nt1_enc)
+          continue;
+
+        if (count == capacity)
+        {
+          uint32_t next = capacity ? capacity * 2 : 8;
+          void *tmp = realloc(keys, (size_t)next * sizeof(*keys));
+          if (!tmp) { free(states); goto failed; }
+          keys = tmp;
+          capacity = next;
+        }
+        keys[count++] = key;
+        break;
+      }
+    }
+    free(states);
+  }
+
+  // A key may satisfy more than one timing hypothesis; authenticate it once.
+  if (count)
+  {
+    sort_keys(keys, count);
+    uint32_t unique = 1;
+    for (uint32_t i = 1; i < count; ++i)
+      if (keys[i] != keys[unique - 1]) keys[unique++] = keys[i];
+    *outputKeyCount = unique;
+  }
+  return keys;
+
+failed:
+  free(keys);
+  return NULL;
 }
 
 FFI_PLUGIN_EXPORT uint64_t mfkey32(Mfkey32 *data)
@@ -535,8 +534,9 @@ FFI_PLUGIN_EXPORT uint64_t mfkey32(Mfkey32 *data)
   ks2 = data->ar0_enc ^ p64;
 
   s = lfsr_recovery32(data->ar0_enc ^ p64, 0);
+  if (!s) return UINT64_MAX;
 
-  for (t = s; t->odd | t->even; ++t)
+  for (t = s; (t->odd | t->even) && !recovery_is_cancelled(); ++t)
   {
     lfsr_rollback_word(t, 0, 0);
     lfsr_rollback_word(t, data->nr0_enc, 1);

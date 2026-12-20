@@ -71,6 +71,10 @@ class CardViewMenuState extends State<CardViewMenu> {
   Widget build(BuildContext context) {
     var localizations = AppLocalizations.of(context)!;
     var appState = context.watch<ChameleonGUIState>();
+    final ioProxCard = currentSavedCard.tag == TagType.ioProx &&
+            hexToBytes(currentSavedCard.uid).length >= 4
+        ? IoProxCard.fromUID(currentSavedCard.uid)
+        : null;
 
     return AlertDialog(
       title: Text(currentSavedCard.name,
@@ -83,7 +87,7 @@ class CardViewMenuState extends State<CardViewMenu> {
             children: [
               Expanded(
                 child: Text(
-                  "${localizations.uid}: $uid",
+                  "${localizations.uid}: ${ioProxCard == null ? uid : currentSavedCard.uid}",
                   softWrap: true,
                   overflow: TextOverflow.visible,
                 ),
@@ -118,6 +122,20 @@ class CardViewMenuState extends State<CardViewMenu> {
               ),
             ],
           ),
+          if (ioProxCard != null)
+            for (final field in [
+              (localizations.version, ioProxCard.version),
+              (localizations.facility_code, ioProxCard.facilityCode),
+              (localizations.card_number, ioProxCard.cardNumber),
+            ])
+              Row(children: [
+                Expanded(child: Text('${field.$1}: ${field.$2}')),
+                IconButton(
+                  onPressed: () => Clipboard.setData(
+                      ClipboardData(text: field.$2.toString())),
+                  icon: const Icon(Icons.copy),
+                ),
+              ]),
           if (chameleonTagToFrequency(currentSavedCard.tag) ==
               TagFrequency.hf) ...[
             Row(
@@ -278,36 +296,36 @@ class CardViewMenuState extends State<CardViewMenu> {
                 },
                 icon: const Icon(Icons.copy_all),
               ),
-              if (isMifareClassic(widget.tagSave.tag) ||
-                  isMifareUltralight(widget.tagSave.tag))
+              if (isMifareClassic(currentSavedCard.tag) ||
+                  isMifareUltralight(currentSavedCard.tag))
                 IconButton(
                   onPressed: () {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder: (context) => DumpEditor(
-                          cardSave: widget.tagSave,
+                          cardSave: currentSavedCard,
                           onSave: (dumpData) {
                             // Update card data
                             var updatedCard = CardSave(
-                              id: widget.tagSave.id,
-                              uid: widget.tagSave.uid,
-                              sak: widget.tagSave.sak,
-                              atqa: widget.tagSave.atqa,
-                              name: widget.tagSave.name,
-                              tag: widget.tagSave.tag,
+                              id: currentSavedCard.id,
+                              uid: currentSavedCard.uid,
+                              sak: currentSavedCard.sak,
+                              atqa: currentSavedCard.atqa,
+                              name: currentSavedCard.name,
+                              tag: currentSavedCard.tag,
                               data: dumpData,
-                              ats: widget.tagSave.ats,
-                              extraData: widget.tagSave.extraData,
-                              folderId: widget.tagSave.folderId,
-                              color: widget.tagSave.color,
+                              ats: currentSavedCard.ats,
+                              extraData: currentSavedCard.extraData,
+                              folderId: currentSavedCard.folderId,
+                              color: currentSavedCard.color,
                             );
 
                             // Update the card in storage
                             var cards =
                                 appState.sharedPreferencesProvider.getCards();
                             for (int i = 0; i < cards.length; i++) {
-                              if (cards[i].id == widget.tagSave.id) {
+                              if (cards[i].id == currentSavedCard.id) {
                                 cards[i] = updatedCard;
                                 break;
                               }

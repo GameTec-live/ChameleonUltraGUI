@@ -12,7 +12,7 @@ jobs:
     outputs:
       found: ${{ steps.PR.outputs.pr_found }}
     steps:
-      - uses: 8BitJonny/gh-get-current-pr@2.2.0
+      - uses: 8BitJonny/gh-get-current-pr@4.0.0
         id: PR
 
   build-android:
@@ -22,8 +22,8 @@ jobs:
       run:
         working-directory: ./chameleonultragui
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/setup-java@v3
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: "zulu"
           java-version: "21"
@@ -32,7 +32,7 @@ jobs:
           channel: "stable"
       - run: flutter pub get
       - run: flutter build apk --build-number ${{ github.run_number }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: apk
           path: chameleonultragui/build/app/outputs/flutter-apk/app-release.apk
@@ -44,14 +44,14 @@ jobs:
       run:
         working-directory: ./chameleonultragui
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: "stable"
       - run: flutter config --enable-windows-desktop
       - run: flutter build windows --build-number ${{ github.run_number }}
       - run: flutter test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: chameleonultragui/build/windows/x64/runner/Release/
@@ -60,63 +60,106 @@ jobs:
       - name: Create NSIS installer
         working-directory: ${{ github.workspace }}
         run: '& "${env:ProgramFiles(x86)}\NSIS\makensis.exe" nsis-installer.nsi'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: chameleonultragui-setup-win.exe
 
   build-linux:
     needs: check
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+            suffix: ""
+            deb_arch: amd64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            suffix: -arm64
+            deb_arch: arm64
+    runs-on: ${{ matrix.runner }}
     defaults:
       run:
         working-directory: ./chameleonultragui
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
-          channel: "stable"
+          channel: ${{ matrix.arch == 'arm64' && 'master' || 'stable' }}
+          flutter-version: ${{ matrix.arch == 'arm64' && 'stable' || '' }}
+          architecture: ${{ matrix.arch }}
       - run:
           sudo apt-get update -y && sudo apt-get install -y ninja-build libgtk-3-dev
           clang
       - run: flutter config --enable-linux-desktop
       - run: flutter build linux --build-number ${{ github.run_number }}
       - run: flutter test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: linux
-          path: chameleonultragui/build/linux/x64/release/bundle
+          name: linux${{ matrix.suffix }}
+          path: chameleonultragui/build/linux/${{ matrix.arch }}/release/bundle
+      - name: Configure Debian architecture
+        env:
+          FLUTTER_ARCH: ${{ matrix.arch }}
+          DEBIAN_ARCH: ${{ matrix.deb_arch }}
+        run: |
+          sed -i "s/^  arch: x64$/  arch: $FLUTTER_ARCH/; s/^  Architecture: amd64$/  Architecture: $DEBIAN_ARCH/" debian/debian.yaml
       - run: dart pub global activate flutter_to_debian
-      - run: flutter_to_debian
-      - uses: actions/upload-artifact@v4
+      - run: flutter_to_debian build --arch=${{ matrix.arch }}
+      - name: Verify Debian package architecture
+        env:
+          FLUTTER_ARCH: ${{ matrix.arch }}
+          DEBIAN_ARCH: ${{ matrix.deb_arch }}
+        run: |
+          for package in build/linux/"$FLUTTER_ARCH"/release/debian/*.deb; do
+            test "$(dpkg-deb --field "$package" Architecture)" = "$DEBIAN_ARCH"
+          done
+      - uses: actions/upload-artifact@v7
         with:
-          name: linux-debian
-          path: chameleonultragui/build/linux/x64/release/debian
+          name: linux-debian${{ matrix.suffix }}
+          path: chameleonultragui/build/linux/${{ matrix.arch }}/release/debian
 
   build-linux-legacy:
     needs: check
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+            suffix: ""
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            suffix: -arm64
+    runs-on: ${{ matrix.runner }}
     container:
       image: ubuntu:20.04
     defaults:
       run:
         working-directory: ./chameleonultragui
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - run:
           apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y
-          ninja-build libgtk-3-dev clang jq build-essential curl git cmake lld
+          ninja-build libgtk-3-dev clang jq build-essential curl git cmake lld unzip
+      # Flutter 3.50's arm64 Dart SDK needs glibc 2.34, which Ubuntu 20.04 lacks.
+      # Only the host SDK is affected (the arm64 engine still needs glibc 2.18),
+      # so pin the last Flutter whose arm64 Dart SDK runs here.
       - uses: subosito/flutter-action@v2
         with:
-          channel: "stable"
+          channel: ${{ matrix.arch == 'arm64' && 'master' || 'stable' }}
+          flutter-version: ${{ matrix.arch == 'arm64' && '3.47.9' || '' }}
+          architecture: ${{ matrix.arch }}
       - run: git config --global safe.directory '*'
       - run: flutter config --enable-linux-desktop
       - run: flutter build linux --build-number ${{ github.run_number }}
       - run: flutter test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: linux-legacy
-          path: chameleonultragui/build/linux/x64/release/bundle
+          name: linux-legacy${{ matrix.suffix }}
+          path: chameleonultragui/build/linux/${{ matrix.arch }}/release/bundle
 
   build-macos:
     needs: check
@@ -125,7 +168,7 @@ jobs:
       run:
         working-directory: ./chameleonultragui
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: "stable"
@@ -142,15 +185,23 @@ jobs:
       run:
         working-directory: ./chameleonultragui
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: "stable"
       - name: Install tools
         run: brew install automake libtool create-dmg
-      - run:
-          flutter build ios --release 2>&1 | tee /dev/tty | grep -q "Xcode build
-          done" && exit 0 || exit 1
+      - run: flutter build ios --release --no-codesign --build-number ${{ github.run_number }}
+      # Unsigned IPA for sideloading; AltStore, Sideloadly, etc. sign it on install.
+      - name: Package IPA
+        run: |
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa && zip -qry chameleonultragui-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios
+          path: chameleonultragui/build/ios/ipa/chameleonultragui-unsigned.ipa
 
   create_dev_release:
     permissions:
@@ -163,13 +214,14 @@ jobs:
       - build-windows
       - build-linux
       - build-linux-legacy
+      - build-ios
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
-          pattern: "{apk,windows,windows-installer,linux,linux-debian,linux-legacy}"
+          pattern: "{apk,windows,windows-installer,linux,linux-debian,linux-legacy,linux-arm64,linux-debian-arm64,linux-legacy-arm64,ios}"
           path: release-artifacts
       - name: Create zip files from artifacts
         run: |
@@ -179,7 +231,7 @@ jobs:
             zip -r "${artifact_name}.zip" "$dir"
           done
       - name: Upload to dev release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           body: |
             Auto-generated packages from latest commit on `main` branch.
@@ -207,13 +259,14 @@ jobs:
       - build-windows
       - build-linux
       - build-linux-legacy
+      - build-ios
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Download release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
-          pattern: "{apk,windows,windows-installer,linux,linux-debian,linux-legacy}"
+          pattern: "{apk,windows,windows-installer,linux,linux-debian,linux-legacy,linux-arm64,linux-debian-arm64,linux-legacy-arm64,ios}"
           path: release-artifacts
       - name: Create zip files from artifacts
         run: |
@@ -223,7 +276,7 @@ jobs:
             zip -r "${artifact_name}.zip" "$dir"
           done
       - name: Upload to tagged release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           body: |
             Auto-generated packages for release ${{ github.ref_name }}
