@@ -37,6 +37,20 @@ class MifareClassicHelper extends StatefulWidget {
 }
 
 class CardReaderState extends State<MifareClassicHelper> {
+  ChameleonGUIState? _appState;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _appState = Provider.of<ChameleonGUIState>(context, listen: false);
+  }
+
+  @override
+  void dispose() {
+    _appState?.mifareTaskInProgress = false;
+    super.dispose();
+  }
+
   String dumpName = "";
   bool skipDefaultDictionary = false;
 
@@ -102,12 +116,14 @@ class CardReaderState extends State<MifareClassicHelper> {
     widget.mfcInfo.recovery?.selectedDictionary ??=
         widget.mfcInfo.recovery?.dictionaries[0];
 
-    WakelockPlus.toggle(
-        enable: [
+    final taskOngoing = [
       MifareClassicState.checkKeysOngoing,
       MifareClassicState.recoveryOngoing,
       MifareClassicState.dumpOngoing
-    ].contains(widget.mfcInfo.state));
+    ].contains(widget.mfcInfo.state);
+    WakelockPlus.toggle(enable: taskOngoing);
+    // Lets deep links wait until the device is free.
+    _appState?.mifareTaskInProgress = taskOngoing;
 
     return Column(children: [
       const SizedBox(height: 16),

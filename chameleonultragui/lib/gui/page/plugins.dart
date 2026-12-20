@@ -472,21 +472,19 @@ class _PluginEditorState extends State<_PluginEditor> {
   );
 }
 
-/// True while a plugin run window is open. Page and link launches share it so
-/// two runs never drive the device at the same time.
-bool pluginRunActive = false;
-
 /// Shows the run window for [plugin]. [input] is returned to Lua by
 /// `chameleon.launch.input()`; it is set when a launch link started the run.
-/// Returns false without running when another plugin run is still active.
+/// Page and link launches share [ChameleonGUIState.pluginRunActive], so two
+/// runs never drive the device at the same time; returns false without
+/// running when another run is still active.
 Future<bool> runPlugin(
   BuildContext context,
   ChameleonGUIState app,
   Plugin plugin, {
   String? input,
 }) async {
-  if (pluginRunActive) return false;
-  pluginRunActive = true;
+  if (app.pluginRunActive) return false;
+  app.pluginRunActive = true;
   try {
     await showDialog<void>(
       context: context,
@@ -495,7 +493,7 @@ Future<bool> runPlugin(
     );
     return true;
   } finally {
-    pluginRunActive = false;
+    app.pluginRunActive = false;
   }
 }
 

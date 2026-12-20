@@ -91,6 +91,9 @@ class ChameleonGUIState extends ChangeNotifier {
   bool devMode = false;
   double? progress; // DFU
   bool writeInProgress = false; // Card write running on the write page
+  bool readInProgress = false; // Read or continuous scan on the read page
+  bool mifareTaskInProgress = false; // MIFARE Classic key check, recovery or dump
+  bool pluginRunActive = false; // A plugin run window is open
 
   // Flashing easter egg
   bool easterEgg = false;
@@ -255,14 +258,21 @@ class _MainPageState extends State<MainPage> {
   /// Never runs code on its own: the user confirms first.
   Future<void> _handlePluginLink(Uri uri) async {
     final context = _navigatorKey.currentContext;
-    if (context == null) return;
+    if (context == null) {
+      // Cold start: the navigator is not built yet.
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _handlePluginLink(uri));
+      return;
+    }
     final localizations = AppLocalizations.of(context)!;
     final messenger = ScaffoldMessenger.of(context);
     final appState = Provider.of<ChameleonGUIState>(context, listen: false);
-    // Same rule as page links, plus one plugin link or run at a time.
+    // Same rule as page links, plus no device task or plugin run in flight.
     if (_handlingPluginLink ||
-        pluginRunActive ||
+        appState.pluginRunActive ||
         appState.writeInProgress ||
+        appState.readInProgress ||
+        appState.mifareTaskInProgress ||
         (_navigatorKey.currentState?.canPop() ?? false)) {
       messenger.showSnackBar(
           SnackBar(content: Text(localizations.plugin_link_busy)));
@@ -296,7 +306,7 @@ class _MainPageState extends State<MainPage> {
           ],
         ),
       );
-      if (accepted != true || !context.mounted) return;
+      if (accepted != true || !mounted || !context.mounted) return;
       setState(() => selectedIndex = 6); // Plugins page
       final started =
           await runPlugin(context, appState, plugin, input: launch.input);

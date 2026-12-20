@@ -72,8 +72,8 @@ name and asks for confirmation first. A link for a plugin that is not installed
 only shows a message. `input` is optional, limited to 64 KiB of UTF-8, and returned by
 `chameleon.launch.input()` (nil when the plugin was started from the Plugins
 page). Treat it as untrusted data and validate it. This lets a web page hand a
-payload to a plugin without copy and paste. Links are ignored with a message
-while another plugin is running.
+payload to a plugin without copy and paste. A link is ignored with a message
+while another plugin runs or the GUI is reading, writing or recovering keys.
 
 ## Execution and values
 
