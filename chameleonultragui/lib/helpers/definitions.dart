@@ -119,7 +119,7 @@ enum ChameleonCommand {
   writeT55XX(3016),
   scanEM4X05Tag(3030),
   // Provisional ID: matches the firmware PR that adds it.
-  getT55xxWriteFeatures(3029),
+  getT55xxWriteFeatures(3028),
   scanJablotronTag(3019),
   writeJablotronToT5577(3020),
   lfSniff(3031),
