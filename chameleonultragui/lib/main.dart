@@ -39,6 +39,7 @@ import 'package:chameleonultragui/sharedprefsprovider.dart';
 // Logger
 import 'package:logger/logger.dart';
 
+import 'package:chameleonultragui/plugins/launch.dart';
 import 'package:chameleonultragui/plugins/store.dart';
 import 'package:chameleonultragui/sync/sync_service.dart';
 
@@ -176,6 +177,7 @@ class _MainPageState extends State<MainPage> {
   final AppLinks _appLinks = AppLinks();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<Uri>? _linkSubscription;
+  bool _handlingPluginLink = false;
 
   @override
   void initState() {
@@ -203,6 +205,11 @@ class _MainPageState extends State<MainPage> {
 
   void _handleDeepLink(Uri uri) {
     if (!mounted || !_deepLinkSchemes.contains(uri.scheme)) {
+      return;
+    }
+    // chameleonultra://plugin/run?id=...: run an installed plugin.
+    if (uri.host.toLowerCase() == 'plugin') {
+      _handlePluginLink(uri);
       return;
     }
     // chameleonultra://<action>[?param=value] or cugui://<action>[?param=value]
@@ -241,6 +248,67 @@ class _MainPageState extends State<MainPage> {
       setState(() {
         selectedIndex = target;
       });
+    }
+  }
+
+  /// Handles `chameleonultra://plugin/run?id=...&repo=...&input=...`.
+  /// Never runs code on its own: the user confirms first.
+  Future<void> _handlePluginLink(Uri uri) async {
+    final context = _navigatorKey.currentContext;
+    if (context == null) return;
+    final localizations = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    // Same rule as page links, plus one plugin link or run at a time.
+    if (_handlingPluginLink ||
+        pluginRunActive ||
+        appState.writeInProgress ||
+        (_navigatorKey.currentState?.canPop() ?? false)) {
+      messenger.showSnackBar(
+          SnackBar(content: Text(localizations.plugin_link_busy)));
+      return;
+    }
+    _handlingPluginLink = true;
+    try {
+      final launch = PluginLaunch.parse(uri);
+      if (launch == null) return;
+      final plugin = launch.find(await PluginStore().load());
+      if (plugin == null) {
+        messenger.showSnackBar(SnackBar(
+            content: Text(localizations.plugin_link_not_found(launch.id))));
+        return;
+      }
+      if (!context.mounted) return;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(localizations.plugin_link_title(plugin.name)),
+          content: Text(localizations.plugin_link_message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(localizations.cancel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(localizations.plugin_link_run),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !context.mounted) return;
+      setState(() => selectedIndex = 6); // Plugins page
+      final started =
+          await runPlugin(context, appState, plugin, input: launch.input);
+      if (!started) {
+        messenger.showSnackBar(
+            SnackBar(content: Text(localizations.plugin_link_busy)));
+      }
+    } on FormatException catch (error) {
+      messenger.showSnackBar(SnackBar(
+          content: Text(localizations.plugin_link_invalid(error.message))));
+    } finally {
+      _handlingPluginLink = false;
     }
   }
 

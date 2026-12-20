@@ -54,6 +54,27 @@ are limited to 64 MiB per repository. [plugins/examples](plugins/examples/) is a
 repository template that generates this file; see
 [Publishing](plugins/development.md#publish-to-a-marketplace).
 
+## Launch links
+
+The GUI's deep links (`chameleonultra://` or `cugui://`) can also run an
+installed plugin:
+
+```text
+chameleonultra://plugin/run?id=<plugin id>&repo=<repository URL>&input=<URL-encoded text>
+```
+
+`id` is the plugin's marketplace listing ID (or, for a local plugin, its own
+ID). Listing IDs are unique only within a repository, so `repo` (the
+marketplace repository URL) selects the plugin when several installed plugins
+share an ID; without it such a link is rejected instead of guessing. The GUI
+never runs a plugin from a link on its own: it shows the plugin
+name and asks for confirmation first. A link for a plugin that is not installed
+only shows a message. `input` is optional, limited to 64 KiB of UTF-8, and returned by
+`chameleon.launch.input()` (nil when the plugin was started from the Plugins
+page). Treat it as untrusted data and validate it. This lets a web page hand a
+payload to a plugin without copy and paste. Links are ignored with a message
+while another plugin is running.
+
 ## Execution and values
 
 Each invocation creates a fresh LuaLike runtime in a separate Dart isolate.

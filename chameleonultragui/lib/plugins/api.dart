@@ -40,14 +40,18 @@ class PluginApi {
   final BuildContext context;
   final ChameleonGUIState app;
   final Plugin plugin;
+
+  /// Text passed by a `chameleonultra://plugin/run` link, if any.
+  final String? launchInput;
   final Map<String, ApiMethod> methods = {};
   MifareClassicRecovery? _recovery;
   bool _cancelled = false;
   RecoveryOperation? _nativeOperation;
   VoidCallback? _closeDialog;
 
-  PluginApi(this.context, this.app, this.plugin) {
+  PluginApi(this.context, this.app, this.plugin, {this.launchInput}) {
     methods.addAll({
+      'launch.input': (_) => launchInput,
       'ui.info': (a) => _dialog(pluginLocalizations.plugin_dialog_info, a),
       'ui.warning': (a) =>
           _dialog(pluginLocalizations.plugin_dialog_warning, a),
