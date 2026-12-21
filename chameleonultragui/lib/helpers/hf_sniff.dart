@@ -633,7 +633,7 @@ String _decodeHf14aFrame(HfSniffFrame frame) {
     return 'SAK (Select Acknowledge) = 0x${data[0].toRadixString(16).padLeft(2, '0').toUpperCase()}  [$sakType]  (+CRC)';
   }
 
-  if (bitLength == 40 && data.length == 5) {
+  if (frame.isCardToReader && bitLength == 40 && data.length == 5) {
     final calc = data[0] ^ data[1] ^ data[2] ^ data[3];
     final uid = _hex(Uint8List.fromList(data.sublist(0, 4)), spaced: false);
     if (calc == data[4]) {
@@ -642,14 +642,18 @@ String _decodeHf14aFrame(HfSniffFrame frame) {
     return 'ANTICOLL-like: UID=$uid  BCC=0x${data[4].toRadixString(16).padLeft(2, '0').toUpperCase()}';
   }
 
-  if (frame.rawBitLength == 7) {
+  if (frame.isReaderToCard &&
+      data.length == 1 &&
+      (frame.rawBitLength == 7 || bitLength == 8)) {
     if (b0 == 0x26) {
       return 'REQA';
     }
     if (b0 == 0x52) {
       return 'WUPA';
     }
-    return 'short(0x${b0.toRadixString(16).padLeft(2, '0')})';
+    if (frame.rawBitLength == 7) {
+      return 'short(0x${b0.toRadixString(16).padLeft(2, '0')})';
+    }
   }
 
   if (b0 == 0x93 || b0 == 0x95 || b0 == 0x97) {
@@ -831,8 +835,10 @@ String? _knownBerTag(int tag) {
 }
 
 String? _sakType(int sak) {
+  if ((sak & 0x04) != 0) {
+    return 'UID not complete, cascade to next level';
+  }
   return switch (sak) {
-    0x04 => 'UID not complete, cascade to next level',
     0x00 => 'MIFARE Ultralight Classic/C/EV1/Nano | NTAG 2xx',
     0x08 => 'MIFARE Classic 1K | Plus SE 1K | Plug S 2K | Plus X 2K',
     0x09 => 'MIFARE Mini 0.3k',

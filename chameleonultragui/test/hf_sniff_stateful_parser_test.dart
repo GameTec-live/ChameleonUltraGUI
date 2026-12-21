@@ -367,4 +367,34 @@ void main() {
     expect(withCrc[0].label, 'UL EV1 INCR_CNT counter=2 inc=261');
     expect(withCrc[1].label, 'UL ACK (for incrCnt)');
   });
+
+  test('Proxmark 8-bit REQA/WUPA, 0x24 cascade SAK, and 5-byte PPS decode cleanly',
+      () {
+    final ulFrames = <HfSniffFrame>[
+      _r2c([0x26]), // 8-bit REQA as stored in Proxmark traces
+      _c2r([0x44, 0x00]),
+      _r2c([0x93, 0x70, 0x88, 0x04, 0x11, 0x22, 0x00, 0xAA, 0xBB]),
+      _c2r([0x04, 0xDA, 0x17]),
+      _r2c([0x95, 0x70, 0x33, 0x44, 0x55, 0x66, 0x00, 0xCC, 0xDD]),
+      _c2r([0x00, 0xFE, 0x51]),
+      _r2c([0x30, 0x04, 0x26, 0xEE]),
+    ];
+    final ulAnnotated = annotateHf14aSniffFrames(ulFrames);
+    expect(ulAnnotated[0].label, 'REQA');
+    expect(ulAnnotated[5].label, contains('[MIFARE Ultralight (family)]'));
+    expect(ulAnnotated[6].label, '[MIFARE Ultralight (family)] UL READ  page=4');
+
+    final desfireFrames = <HfSniffFrame>[
+      _r2c([0x52]), // 8-bit WUPA
+      _c2r([0x44, 0x03]),
+      _r2c([0x93, 0x70, 0x88, 0x04, 0x6F, 0x16, 0xF5, 0xEC, 0x55]),
+      _c2r([0x24, 0xD8, 0x36]), // Cascade SAK 0x24 + CRC
+      _r2c([0xD0, 0x11, 0x00, 0x52, 0xA6]), // 5-byte R->C PPS
+    ];
+    final dfAnnotated = annotateHf14aSniffFrames(desfireFrames);
+    expect(dfAnnotated[0].label, 'WUPA');
+    expect(dfAnnotated[3].label, contains('SAK (Select Acknowledge) = 0x24'));
+    expect(dfAnnotated[3].label, contains('cascade to next level'));
+    expect(dfAnnotated[4].label, 'PPS  PPS1=11');
+  });
 }

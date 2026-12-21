@@ -171,10 +171,11 @@ class StatefulHfParser {
     final data = frame.data;
     if (data.isEmpty) return;
 
-    // Detect REQA / WUPA (7-bit short frames)
+    // Detect REQA / WUPA (7-bit short frame, or 8-bit in Proxmark traces
+    // where short-frame bit count is not encoded in the parity byte)
     if (frame.isReaderToCard &&
-        frame.rawBitLength == 7 &&
         data.length == 1 &&
+        (frame.rawBitLength == 7 || frame.bitLength == 8) &&
         (data[0] == 0x26 || data[0] == 0x52)) {
       ctx.state = HfParserState.idle;
       _clearAuthState();
