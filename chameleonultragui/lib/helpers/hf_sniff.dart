@@ -1,5 +1,18 @@
 import 'dart:typed_data';
 
+const _atqaBlockedFirstBytes = <int>{
+  0x93,
+  0x95,
+  0x97,
+  0x50,
+  0x60,
+  0x61,
+  0x30,
+  0xA0,
+  0xA2,
+  0xE0,
+};
+
 enum HfSniffDirection { readerToCard, cardToReader }
 
 class HfSniffFrame {
@@ -630,31 +643,27 @@ String _decodeHf14aFrame(HfSniffFrame frame) {
   final b0 = data[0];
   final bitLength = frame.bitLength;
 
-  if (bitLength == 16 && data.length == 2) {
-    const blocked = <int>{
-      0x93,
-      0x95,
-      0x97,
-      0x50,
-      0x60,
-      0x61,
-      0x30,
-      0xA0,
-      0xA2,
-      0xE0
-    };
-    if (!blocked.contains(data[0])) {
+  if (frame.isCardToReader && bitLength == 16 && data.length == 2) {
+    if (!_atqaBlockedFirstBytes.contains(data[0])) {
       final atqa = data[0] | (data[1] << 8);
       return 'ATQA (Answer To Request, Type A) = 0x${atqa.toRadixString(16).padLeft(4, '0').toUpperCase()}';
     }
   }
 
-  if (bitLength == 8 && data.length == 1) {
+  if (frame.isCardToReader && bitLength == 8 && data.length == 1) {
     final sakType = _sakType(data[0]);
     if (sakType != null) {
       return 'SAK (Select Acknowledge) = 0x${data[0].toRadixString(16).padLeft(2, '0').toUpperCase()}  [$sakType]';
     }
     return 'SAK (Select Acknowledge) = 0x${data[0].toRadixString(16).padLeft(2, '0').toUpperCase()}';
+  }
+
+  if (frame.isCardToReader &&
+      bitLength == 24 &&
+      data.length == 3 &&
+      _sakType(data[0]) != null) {
+    final sakType = _sakType(data[0]);
+    return 'SAK (Select Acknowledge) = 0x${data[0].toRadixString(16).padLeft(2, '0').toUpperCase()}  [$sakType]  (+CRC)';
   }
 
   if (bitLength == 40 && data.length == 5) {
@@ -688,6 +697,11 @@ String _decodeHf14aFrame(HfSniffFrame frame) {
     return 'ANTICOLL $level  NVB=$nvb';
   }
 
+  if (data.length == 4 && b0 == 0x50 && data[1] == 0x00) {
+    final crc =
+        '${data[2].toRadixString(16).padLeft(2, '0').toUpperCase()}${data[3].toRadixString(16).padLeft(2, '0').toUpperCase()}';
+    return 'HALT (50 00 + CRC=$crc)';
+  }
   if (b0 == 0x50) {
     return 'HALT';
   }
@@ -851,6 +865,7 @@ String? _knownBerTag(int tag) {
 
 String? _sakType(int sak) {
   return switch (sak) {
+    0x04 => 'UID not complete, cascade to next level',
     0x00 => 'MIFARE Ultralight Classic/C/EV1/Nano | NTAG 2xx',
     0x08 => 'MIFARE Classic 1K | Plus SE 1K | Plug S 2K | Plus X 2K',
     0x09 => 'MIFARE Mini 0.3k',
