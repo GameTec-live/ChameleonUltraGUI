@@ -102,6 +102,7 @@ class HfParserContext {
   int? pendingEndPage;
   int? pendingCounter;
   String? pendingAnticollLevel;
+  int? totalPages;
 
   void reset() {
     state = HfParserState.powerOff;
@@ -117,6 +118,7 @@ class HfParserContext {
     pendingEndPage = null;
     pendingCounter = null;
     pendingAnticollLevel = null;
+    totalPages = null;
   }
 
   @override
@@ -185,6 +187,7 @@ class StatefulHfParser {
       ctx.probableUltralight = false;
       ctx.probableUltralightEv1 = false;
       ctx.pendingAnticollLevel = null;
+      ctx.totalPages = null;
       return;
     }
 
@@ -571,10 +574,22 @@ class StatefulHfParser {
       final crcSuffix = hasTrailingCrc
           ? ' crc=${_hexUpper(Uint8List.fromList(data.sublist(data.length - 2)), spaced: false)}'
           : '';
-      final decoded = _decodeUlReadPages(page, Uint8List.fromList(decodeData));
+      final totalPages = ctx.totalPages;
+      final decoded = _decodeUlReadPages(
+        page,
+        Uint8List.fromList(decodeData),
+        totalPages: totalPages,
+      );
       if (decodeData.length == 16) {
-        final lastPage = page >= 0 ? page + 3 : -1;
-        if (lastPage >= 0) {
+        if (page >= 0) {
+          if (totalPages != null && totalPages > 0 && page + 3 >= totalPages) {
+            final wrappedPages = List<int>.generate(
+              4,
+              (i) => (page + i) % totalPages,
+            ).join(',');
+            return 'UL READ RESP pages=$wrappedPages len=${data.length} data=$dataHex$crcSuffix decoded=$decoded';
+          }
+          final lastPage = page + 3;
           return 'UL READ RESP pages=$page-$lastPage len=${data.length} data=$dataHex$crcSuffix decoded=$decoded';
         }
         return 'UL READ RESP len=${data.length} data=$dataHex$crcSuffix decoded=$decoded';
@@ -615,7 +630,8 @@ class StatefulHfParser {
         if (versionFamily.isNotEmpty) {
           ctx.family = versionFamily;
         }
-        return 'UL EV1 VERSION vendor=0x${data[0].toRadixString(16).padLeft(2, '0').toUpperCase()} type=0x${data[1].toRadixString(16).padLeft(2, '0').toUpperCase()} sub=0x${data[2].toRadixString(16).padLeft(2, '0').toUpperCase()} ver=${data[3]}.${data[4]} size=0x${data[6].toRadixString(16).padLeft(2, '0').toUpperCase()} proto=0x${data[7].toRadixString(16).padLeft(2, '0').toUpperCase()}';
+        ctx.totalPages = _ultralightPagesFromStorageSize(data[6]);
+        return 'UL EV1 VERSION vendor=0x${data[1].toRadixString(16).padLeft(2, '0').toUpperCase()} type=0x${data[2].toRadixString(16).padLeft(2, '0').toUpperCase()} sub=0x${data[3].toRadixString(16).padLeft(2, '0').toUpperCase()} ver=${data[4]}.${data[5]} size=0x${data[6].toRadixString(16).padLeft(2, '0').toUpperCase()} proto=0x${data[7].toRadixString(16).padLeft(2, '0').toUpperCase()}';
       }
       return 'UL EV1 VERSION RESP? len=${data.length}';
     }
@@ -672,7 +688,22 @@ class StatefulHfParser {
     return null;
   }
 
-  String _decodeUlReadPages(int startPage, Uint8List data) {
+  int? _ultralightPagesFromStorageSize(int storageSize) {
+    return switch (storageSize) {
+      0x0B => 20, // MF0UL11 / NTAG210
+      0x0E => 41, // MF0UL21 / NTAG212
+      0x0F => 45, // NTAG213
+      0x11 => 135, // NTAG215
+      0x13 => 231, // NTAG216
+      _ => null,
+    };
+  }
+
+  String _decodeUlReadPages(
+    int startPage,
+    Uint8List data, {
+    int? totalPages,
+  }) {
     if (data.isEmpty) return '';
 
     String? tryAscii(Uint8List pageBytes) {
@@ -704,7 +735,10 @@ class StatefulHfParser {
 
     final entries = <Map<String, dynamic>>[];
     for (int i = 0; i < pages.length; i++) {
-      final pnum = (startPage >= 0) ? (startPage + i) : i;
+      final rawPnum = (startPage >= 0) ? (startPage + i) : i;
+      final pnum = (startPage >= 0 && totalPages != null && totalPages > 0)
+          ? (rawPnum % totalPages)
+          : rawPnum;
       final pbytes = pages[i];
       final ascii = tryAscii(pbytes);
       final hex = _hexUpper(pbytes);

@@ -318,4 +318,53 @@ void main() {
     expect(annotated.last.label, contains('UL READ RESP? len=2'));
     expect(annotated.last.label, contains('page 0: 04:11 (data=04 11)'));
   });
+
+  test('GET_VERSION decodes NXP field offsets and sets wrapped READ page count',
+      () {
+    final frames = <HfSniffFrame>[
+      _r2c([0x26], bitLength: 7, rawBitLength: 7),
+      _c2r([0x44, 0x00]),
+      _r2c([0x93, 0x70, 0x88, 0x04, 0x11, 0x22, 0x00, 0xAA, 0xBB]),
+      _c2r([0x04, 0xDA, 0x17]),
+      _r2c([0x95, 0x70, 0x33, 0x44, 0x55, 0x66, 0x00, 0xCC, 0xDD]),
+      _c2r([0x00, 0xFE, 0x51]),
+      _r2c([0x60, 0xF5, 0x7B]), // GET_VERSION + CRC
+      // MF0UL11 (20 pages): header=00 vendor=04 type=03 sub=01 ver=1.0 size=0B proto=03 + CRC
+      _c2r([0x00, 0x04, 0x03, 0x01, 0x01, 0x00, 0x0B, 0x03, 0xAA, 0xBB]),
+      _r2c([0x30, 0x12, 0x00, 0x00]), // READ page 18 on 20-page card -> wraps to 18,19,0,1
+      _c2r([
+        0x10, 0x11, 0x12, 0x13, // page 18
+        0x20, 0x21, 0x22, 0x23, // page 19
+        0x04, 0x11, 0x22, 0xBF, // page 0 (UID0-2 + BCC0)
+        0x33, 0x44, 0x55, 0x66, // page 1 (UID3-6)
+        0x12, 0x34, // CRC
+      ]),
+    ];
+
+    final annotated = annotateHf14aSniffFrames(frames);
+
+    expect(
+      annotated[7].label,
+      '[MIFARE Ultralight EV1/Ultralight] UL EV1 VERSION vendor=0x04 type=0x03 sub=0x01 ver=1.0 size=0x0B proto=0x03',
+    );
+    expect(annotated[9].label, contains('UL READ RESP pages=18,19,0,1'));
+    expect(annotated[9].label, contains('page 0: 04:11:22:BF (UID0-2=041122 BCC0=0xBF)'));
+    expect(annotated[9].label, contains('page 1: 33:44:55:66 (UID3-6=33445566)'));
+  });
+
+  test('INCR_CNT decodes standard 6-byte and 8-byte (+CRC) MF0ULx1 frames', () {
+    final withoutCrc = annotateHf14aSniffFrames([
+      _r2c([0xA5, 0x00, 0x01, 0x00, 0x00, 0x00]),
+      _c2r([0x0A], bitLength: 4, rawBitLength: 4),
+    ]);
+    expect(withoutCrc[0].label, 'UL EV1 INCR_CNT counter=0 inc=1');
+    expect(withoutCrc[1].label, 'UL ACK (for incrCnt)');
+
+    final withCrc = annotateHf14aSniffFrames([
+      _r2c([0xA5, 0x02, 0x05, 0x01, 0x00, 0x00, 0xAA, 0xBB]),
+      _c2r([0x0A], bitLength: 4, rawBitLength: 4),
+    ]);
+    expect(withCrc[0].label, 'UL EV1 INCR_CNT counter=2 inc=261');
+    expect(withCrc[1].label, 'UL ACK (for incrCnt)');
+  });
 }
