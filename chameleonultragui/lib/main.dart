@@ -91,8 +91,13 @@ class ChameleonGUIState extends ChangeNotifier {
   bool devMode = false;
   double? progress; // DFU
   bool writeInProgress = false; // Card write running on the write page
-  bool readInProgress = false; // Read or continuous scan on the read page
-  bool mifareTaskInProgress = false; // MIFARE Classic key check, recovery or dump
+  // Device tasks outside the write page (reads, scans, MIFARE Classic key
+  // check/recovery/dump). Each owner marks only itself, so a disposed page
+  // can never clear a task that a newer page instance started.
+  final Set<Object> _deviceTasks = {};
+  bool get deviceTaskActive => _deviceTasks.isNotEmpty;
+  void setDeviceTask(Object owner, bool active) =>
+      active ? _deviceTasks.add(owner) : _deviceTasks.remove(owner);
   bool pluginRunActive = false; // A plugin run window is open
 
   // Flashing easter egg
@@ -271,8 +276,7 @@ class _MainPageState extends State<MainPage> {
     if (_handlingPluginLink ||
         appState.pluginRunActive ||
         appState.writeInProgress ||
-        appState.readInProgress ||
-        appState.mifareTaskInProgress ||
+        appState.deviceTaskActive ||
         (_navigatorKey.currentState?.canPop() ?? false)) {
       messenger.showSnackBar(
           SnackBar(content: Text(localizations.plugin_link_busy)));

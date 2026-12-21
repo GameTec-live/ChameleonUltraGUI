@@ -47,7 +47,7 @@ class CardReaderState extends State<MifareClassicHelper> {
 
   @override
   void dispose() {
-    _appState?.mifareTaskInProgress = false;
+    _appState?.setDeviceTask(this, false);
     super.dispose();
   }
 
@@ -123,7 +123,7 @@ class CardReaderState extends State<MifareClassicHelper> {
     ].contains(widget.mfcInfo.state);
     WakelockPlus.toggle(enable: taskOngoing);
     // Lets deep links wait until the device is free.
-    _appState?.mifareTaskInProgress = taskOngoing;
+    _appState?.setDeviceTask(this, taskOngoing);
 
     return Column(children: [
       const SizedBox(height: 16),

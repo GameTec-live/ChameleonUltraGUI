@@ -101,15 +101,16 @@ class ReadCardPageState extends State<ReadCardPage> {
   Timer? hfScanTimer;
   Timer? lfScanTimer;
 
-  // Device reads in flight on this page. Exposed as
-  // ChameleonGUIState.readInProgress so deep links do not start a plugin
+  // Device reads in flight on this page, reported through
+  // ChameleonGUIState.setDeviceTask so deep links do not start a plugin
   // while a read or continuous scan is still talking to the device.
+  // A read that outlives the page stays reported until it returns.
   int _activeReads = 0;
   ChameleonGUIState? _appState;
 
   void _syncReadInProgress() {
-    _appState?.readInProgress =
-        _activeReads > 0 || hfScanTimer != null || lfScanTimer != null;
+    _appState?.setDeviceTask(
+        this, _activeReads > 0 || hfScanTimer != null || lfScanTimer != null);
   }
 
   Future<T> _trackRead<T>(Future<T> Function() read) async {
