@@ -53,7 +53,7 @@ void main() {
     await tester.ensureVisible(find.text('Cancel staged upload'));
     await tester.tap(find.text('Cancel staged upload'));
     await tester.pumpAndSettle();
-    expect((app.communicator as ProfileRouteDevice).calls, contains(4049));
+    expect((app.communicator as ProfileRouteDevice).calls, contains(4064));
   });
 
   for (final (detected, withAuth) in [
@@ -170,7 +170,7 @@ void main() {
           await AppLocalizations.delegate.load(const Locale('en')),
         );
         await tester.pumpAndSettle();
-        final begin = device.calls.indexOf(4046);
+        final begin = device.calls.indexOf(4061);
         expect(begin, greaterThanOrEqualTo(0));
         expect(device.payloads[begin][1], 1);
         expect(device.payloads[begin][16], withAuth ? 1 : 0);
@@ -187,7 +187,7 @@ void main() {
             ),
           );
         }
-        expect(device.calls.where((c) => c == 4048), hasLength(1));
+        expect(device.calls.where((c) => c == 4063), hasLength(1));
         expect(find.byType(AlertDialog), findsNothing);
       },
     );

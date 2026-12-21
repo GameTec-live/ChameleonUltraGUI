@@ -52,7 +52,7 @@ class ProfileRouteDevice extends ChameleonCommunicator {
     if (cmd == ChameleonCommand.getDeviceCapabilities) {
       result = [
         if (supported)
-          for (var c = 4045; c <= 4051; c++) ...[c >> 8, c & 255],
+          for (var c = 4060; c <= 4066; c++) ...[c >> 8, c & 255],
       ];
     } else if (cmd == ChameleonCommand.getDeviceMode) {
       result = [reader ? 1 : 0];
@@ -141,7 +141,7 @@ void main() {
       expect(imported.name, 'Synthetic yellow');
       expect(imported.atqa, card.atqa);
       await device.sl1Uploader.upload(imported.sl1Profile!, 3);
-      final begin = device.calls.indexOf(4046);
+      final begin = device.calls.indexOf(4061);
       final mode = device.calls.indexOf(
         ChameleonCommand.changeDeviceMode.value,
       );
@@ -184,7 +184,7 @@ void main() {
       device.sl1Uploader.upload(fixture(), 3),
       throwsStateError,
     );
-    expect(device.calls, isNot(contains(4046)));
+    expect(device.calls, isNot(contains(4061)));
   });
   test(
     'changed initial identity and mid-acquisition swap reject saving',

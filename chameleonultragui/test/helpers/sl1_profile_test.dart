@@ -96,7 +96,7 @@ void main() {
       final uploader = Sl1Uploader((command, payload) async {
         commands.add(command);
         return Uint8List(0);
-      }, () async => [for (var c = 4045; c <= 4051; c++) c]);
+      }, () async => [for (var c = 4060; c <= 4066; c++) c]);
       await expectLater(uploader.upload(p, 3), throwsFormatException);
       expect(commands, isEmpty);
     }
@@ -113,12 +113,12 @@ void main() {
     final uploader = Sl1Uploader((c, p) async {
       commands.add(c);
       payloads.add(p);
-      return c == 4045
+      return c == 4060
           ? Uint8List.fromList([1, p[1], ...List.filled(12, 0)])
           : p;
-    }, () async => [for (var c = 4045; c <= 4051; c++) c]);
+    }, () async => [for (var c = 4060; c <= 4066; c++) c]);
     await uploader.upload(fixture(), 6);
-    expect(commands, [4045, 4046, 4047, 4047, 4047, 4048]);
+    expect(commands, [4060, 4061, 4062, 4062, 4062, 4063]);
     expect(payloads[1].length, 38);
     expect(payloads[1].sublist(0, 5), [1, 6, 3, 232, 4]);
     expect(payloads[1].sublist(36), [2, 0x75]);
@@ -130,7 +130,7 @@ void main() {
     final commands = <int>[];
     final uploader = Sl1Uploader((c, p) async {
       commands.add(c);
-      return c == 4045
+      return c == 4060
           ? Uint8List.fromList([1, p[1], ...List.filled(12, 0)])
           : p;
     }, () async => []);
@@ -145,15 +145,15 @@ void main() {
     final commands = <int>[];
     final uploader = Sl1Uploader((c, p) async {
       commands.add(c);
-      if (c == 4048) throw StateError('stage 5');
-      return c == 4045
+      if (c == 4063) throw StateError('stage 5');
+      return c == 4060
           ? Uint8List.fromList([1, p[1], ...List.filled(12, 0)])
           : p;
-    }, () async => [for (var c = 4045; c <= 4051; c++) c]);
+    }, () async => [for (var c = 4060; c <= 4066; c++) c]);
     await expectLater(uploader.upload(fixture(), 0), throwsStateError);
-    expect(commands.last, 4048);
-    expect(commands.where((c) => c == 4048).length, 1);
-    expect(commands, isNot(contains(4049)));
+    expect(commands.last, 4063);
+    expect(commands.where((c) => c == 4063).length, 1);
+    expect(commands, isNot(contains(4064)));
   });
   test(
     'legacy coverage remains unverified through local edits and folders',
@@ -211,18 +211,18 @@ void main() {
       final calls = <int>[];
       final uploader = Sl1Uploader((c, p) async {
         calls.add(c);
-        if (c == 4047) throw StateError('Disconnected');
+        if (c == 4062) throw StateError('Disconnected');
         return Uint8List.fromList([1, p[1], ...List.filled(12, 0)]);
-      }, () async => [for (var c = 4045; c <= 4051; c++) c]);
+      }, () async => [for (var c = 4060; c <= 4066; c++) c]);
       await expectLater(uploader.upload(fixture(), 3), throwsStateError);
-      expect(calls, [4045, 4046, 4047]);
+      expect(calls, [4060, 4061, 4062]);
       calls.clear();
       final malformed = Sl1Uploader((c, p) async {
         calls.add(c);
         return Uint8List(0);
-      }, () async => [for (var c = 4045; c <= 4051; c++) c]);
+      }, () async => [for (var c = 4060; c <= 4066; c++) c]);
       await expectLater(malformed.upload(fixture(), 3), throwsFormatException);
-      expect(calls, [4045]);
+      expect(calls, [4060]);
     },
   );
   test('control commands explicitly address the selected slot', () async {
@@ -230,18 +230,18 @@ void main() {
     final uploader = Sl1Uploader((c, p) async {
       calls.add([c, ...p]);
       return Uint8List.fromList([1, p[1], ...List.filled(12, 0)]);
-    }, () async => [for (var c = 4045; c <= 4051; c++) c]);
+    }, () async => [for (var c = 4060; c <= 4066; c++) c]);
     await uploader.status(3);
     await uploader.setEnabled(3, true);
     await uploader.setEnabled(3, false);
     await uploader.cancel(3);
     await uploader.clear(3);
     expect(calls, [
-      [4045, 1, 3],
-      [4051, 1, 3, 1],
-      [4051, 1, 3, 0],
-      [4049, 1, 3],
-      [4050, 1, 3],
+      [4060, 1, 3],
+      [4066, 1, 3, 1],
+      [4066, 1, 3, 0],
+      [4064, 1, 3],
+      [4065, 1, 3],
     ]);
   });
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -78,13 +79,13 @@ class FragmentedProfilePeer extends AbstractSerial {
     if (command == ChameleonCommand.getDeviceCapabilities.value) {
       response = [
         if (supported)
-          for (var c = 4045; c <= 4051; c++) ...[c >> 8, c & 255],
+          for (var c = 4060; c <= 4066; c++) ...[c >> 8, c & 255],
       ];
     } else if (command == ChameleonCommand.getDeviceMode.value) {
       response = [reader ? 1 : 0];
     } else if (command == ChameleonCommand.changeDeviceMode.value) {
       reader = payload[0] == 1;
-    } else if (command == 4045) {
+    } else if (command == 4060) {
       response = [
         1,
         payload[1],
@@ -101,20 +102,20 @@ class FragmentedProfilePeer extends AbstractSerial {
         0x68,
         staged ? 1 : 7,
       ];
-    } else if (command == 4046) {
+    } else if (command == 4061) {
       status = beginStatus;
       if (status == 0x68) {
         staged = true;
         received = 0;
       }
-    } else if (command == 4047) {
+    } else if (command == 4062) {
       received = ((payload[2] << 8) | payload[3]) + (payload.length - 4) ~/ 16;
       if (dropNextWrite) {
         dropNextWrite = false;
         await performDisconnect();
         return true;
       }
-    } else if (command == 4048) {
+    } else if (command == 4063) {
       expect(received, 20);
       configured = true;
       staged = false;
@@ -170,9 +171,9 @@ void main() {
       () async {
         final (serial, communicator, preferences) = await peer(kind);
         await communicator.sl1Uploader.upload(fixture(), 3);
-        expect(serial.commands.where((c) => c == 4048), hasLength(1));
+        expect(serial.commands.where((c) => c == 4063), hasLength(1));
         expect(serial.fragments, greaterThan(serial.commands.length * 2));
-        final begin = serial.payloads[serial.commands.indexOf(4046)];
+        final begin = serial.payloads[serial.commands.indexOf(4061)];
         final marker = fixture().json['cardAuth']['key'] as String;
         expect(Sl1Profile.encodeBytes(begin.sublist(20, 36)), marker);
         expect(
@@ -207,8 +208,8 @@ void main() {
           communicator.sl1Uploader.upload(fixture(), 3),
           throwsA(predicate((e) => e.toString().contains('status 102'))),
         );
-        expect(serial.commands, isNot(contains(4047)));
-        expect(serial.commands, isNot(contains(4048)));
+        expect(serial.commands, isNot(contains(4062)));
+        expect(serial.commands, isNot(contains(4063)));
         expect(communicator.commandQueue, isEmpty);
       },
     );
@@ -219,13 +220,9 @@ void main() {
         serial.dropNextWrite = true;
         await expectLater(
           communicator.sl1Uploader.upload(fixture(), 3),
-          throwsA(
-            predicate(
-              (e) => e.toString().contains('Timeout waiting for response'),
-            ),
-          ),
+          throwsA(isA<TimeoutException>()),
         );
-        expect(serial.commands, isNot(contains(4048)));
+        expect(serial.commands, isNot(contains(4063)));
         expect(serial.staged, isTrue);
         expect(communicator.commandQueue, isEmpty);
         await serial.connectSpecificDevice('synthetic-reconnect');
@@ -233,7 +230,7 @@ void main() {
         expect(status[2] & 8, 8);
         expect(status[9], 8);
         expect(serial.opens, 2);
-        expect(serial.commands, isNot(contains(4048)));
+        expect(serial.commands, isNot(contains(4063)));
         expect(
           preferences.getLogLines().join('\n'),
           contains((fixture().json['cardAuth']['key'] as String).toLowerCase()),

@@ -90,7 +90,7 @@ void main() {
         for (var block = 0; block < expected.length; block++) {
           expect(written[block], expected[block]);
         }
-        expect(device.calls.where((c) => c >= 4045 && c <= 4051), isEmpty);
+        expect(device.calls.where((c) => c >= 4060 && c <= 4066), isEmpty);
       },
     );
   }

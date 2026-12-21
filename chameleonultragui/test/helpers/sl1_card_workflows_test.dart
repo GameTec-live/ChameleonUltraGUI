@@ -448,11 +448,11 @@ void main() {
           await tester.pumpAndSettle();
         }
         await pending;
-        expect(device.calls.where((c) => c == 4048), hasLength(1));
+        expect(device.calls.where((c) => c == 4063), hasLength(1));
         final nickname = device.calls.indexOf(
           ChameleonCommand.setSlotTagNick.value,
         );
-        expect(nickname, greaterThan(device.calls.indexOf(4048)));
+        expect(nickname, greaterThan(device.calls.indexOf(4063)));
         expect(device.payloads[nickname].first, 3);
         expect(utf8.decode(device.payloads[nickname].sublist(2)), card.name);
         expect(device.calls.last, ChameleonCommand.saveSlotNicks.value);

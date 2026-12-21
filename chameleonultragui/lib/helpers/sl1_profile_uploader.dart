@@ -7,7 +7,7 @@ typedef Sl1Send = Future<Uint8List> Function(int command, Uint8List payload);
 
 class Sl1Uploader {
   static bool supportsUpload(Iterable<int> capabilities) =>
-      const [4045, 4046, 4047, 4048, 4049, 4050, 4051]
+      const [4060, 4061, 4062, 4063, 4064, 4065, 4066]
           .every(capabilities.contains);
 
   final Sl1Send send;
@@ -15,7 +15,7 @@ class Sl1Uploader {
   final Future<void> Function()? preparePersistence;
   Sl1Uploader(this.send, this.capabilities, {this.preparePersistence});
   Future<Uint8List> status(int slot) async =>
-      _status(await _control(4045, slot), slot);
+      _status(await _control(4060, slot), slot);
   Uint8List _status(Uint8List payload, int slot) {
     if (payload.length != 14 || payload[0] != 1 || payload[1] != slot) {
       throw const FormatException('Malformed SL1 profile status');
@@ -39,24 +39,24 @@ class Sl1Uploader {
   Future<Uint8List> save(int slot) async {
     if (slot < 0 || slot > 7) throw ArgumentError('Invalid slot');
     final caps = await capabilities();
-    if (![4045, 4048].every(caps.contains)) {
+    if (![4060, 4063].every(caps.contains)) {
       throw UnsupportedError('Firmware does not support staged profile save');
     }
     final state = _status(
-      await send(4045, Uint8List.fromList([1, slot])),
+      await send(4060, Uint8List.fromList([1, slot])),
       slot,
     );
     if (!hasCompleteStage(state)) {
       throw StateError('There is no complete staged profile for this slot');
     }
     await preparePersistence?.call();
-    return send(4048, Uint8List.fromList([1, slot]));
+    return send(4063, Uint8List.fromList([1, slot]));
   }
 
-  Future<Uint8List> cancel(int slot) => _control(4049, slot);
-  Future<Uint8List> clear(int slot) => _control(4050, slot);
+  Future<Uint8List> cancel(int slot) => _control(4064, slot);
+  Future<Uint8List> clear(int slot) => _control(4065, slot);
   Future<Uint8List> setEnabled(int slot, bool enabled) =>
-      _control(4051, slot, [enabled ? 1 : 0]);
+      _control(4066, slot, [enabled ? 1 : 0]);
   Future<Uint8List> _control(
     int command,
     int slot, [
@@ -66,7 +66,7 @@ class Sl1Uploader {
     if (!(await capabilities()).contains(command)) {
       throw UnsupportedError('Firmware does not support SL1 profiles');
     }
-    if ([4050, 4051].contains(command)) {
+    if ([4065, 4066].contains(command)) {
       await preparePersistence?.call();
     }
     return send(command, Uint8List.fromList([1, slot, ...tail]));
@@ -107,13 +107,13 @@ class Sl1Uploader {
       ...(a == null ? List.filled(16, 0) : Sl1Profile.bytes(a['key'])),
       ...ats,
     ];
-    _status(await send(4045, Uint8List.fromList([1, slot])), slot);
+    _status(await send(4060, Uint8List.fromList([1, slot])), slot);
     await preparePersistence?.call();
-    await send(4046, Uint8List.fromList(begin));
+    await send(4061, Uint8List.fromList(begin));
     // Never retry or hide a failed SAVE: the device's stage/status is evidence.
     for (var i = 0; i < image.length; i += 8) {
       await send(
-        4047,
+        4062,
         Uint8List.fromList([
           1,
           slot,
@@ -123,6 +123,6 @@ class Sl1Uploader {
         ]),
       );
     }
-    await send(4048, Uint8List.fromList([1, slot]));
+    await send(4063, Uint8List.fromList([1, slot]));
   }
 }

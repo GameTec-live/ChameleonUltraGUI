@@ -97,6 +97,10 @@ class BaseMifareClassicWriteHelper extends AbstractWriteHelper {
     if (prepared == null) return false;
     List<Uint8List> data = prepared;
 
+    if (type == MifareClassicType.none) {
+      return false; // no MIFARE Classic card found
+    }
+
     if (await communicator.scan14443aTag() == null) {
       return false;
     }

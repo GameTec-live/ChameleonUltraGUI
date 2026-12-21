@@ -120,7 +120,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         device.release.complete();
         await expectLater(pending, completes);
-        expect(device.calls.where((c) => c == 4048), hasLength(1));
+        expect(device.calls.where((c) => c == 4063), hasLength(1));
         expect(
           device.calls.where((c) => c == ChameleonCommand.saveSlotNicks.value),
           hasLength(1),
@@ -153,9 +153,9 @@ void main() {
             isNull,
           );
         }
-        expect(device.calls.where((c) => c == 4048), hasLength(1));
+        expect(device.calls.where((c) => c == 4063), hasLength(1));
         expect(
-          device.calls.where((c) => c == 4045).length,
+          device.calls.where((c) => c == 4060).length,
           greaterThanOrEqualTo(3),
         );
         if (!unavailable) {

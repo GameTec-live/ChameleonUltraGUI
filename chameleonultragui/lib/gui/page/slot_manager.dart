@@ -559,8 +559,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
                                             ],
                                           ),
                                         ),
-                                      IconButton(
-                                        onPressed: () {
+                                        IconButton(
+                                          tooltip: localizations.slot_settings,
+                                          onPressed: () {
                                             showDialog(
                                               context: context,
                                               builder: (BuildContext context) {

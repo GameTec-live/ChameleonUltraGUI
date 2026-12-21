@@ -66,10 +66,10 @@ void main() {
       expect(device.reader, isFalse);
       expect(
         device.calls.indexOf(ChameleonCommand.changeDeviceMode.value),
-        lessThan(device.calls.indexOf(4048)),
+        lessThan(device.calls.indexOf(4063)),
       );
-      expect(device.payloads[device.calls.indexOf(4048)], [1, 3]);
-      expect(device.calls.where((c) => c == 4048), hasLength(1));
+      expect(device.payloads[device.calls.indexOf(4063)], [1, 3]);
+      expect(device.calls.where((c) => c == 4063), hasLength(1));
     },
   );
   test('incomplete, absent, malformed geometry and unsupported stages do not mutate', () async {
@@ -85,7 +85,7 @@ void main() {
         device.calls,
         isNot(contains(ChameleonCommand.getDeviceMode.value)),
       );
-      expect(device.calls, isNot(contains(4048)));
+      expect(device.calls, isNot(contains(4063)));
     }
     final unsupported = StagedProfileDevice()..supported = false;
     await expectLater(unsupported.sl1Uploader.save(3), throwsUnsupportedError);
@@ -108,7 +108,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('status 102'), findsOneWidget);
       expect(find.text('Save staged profile'), findsOneWidget);
-      expect(device.calls.where((c) => c == 4048), hasLength(1));
+      expect(device.calls.where((c) => c == 4063), hasLength(1));
       final incomplete = StagedProfileDevice()..received = 19;
       await tester.pumpWidget(
         MaterialApp(
@@ -156,13 +156,13 @@ void main() {
       expect(
         device.calls.every(
           (c) =>
-              [ChameleonCommand.getDeviceCapabilities.value, 4045].contains(c),
+              [ChameleonCommand.getDeviceCapabilities.value, 4060].contains(c),
         ),
         isTrue,
       );
       await tester.tap(find.text('Clear CardAuth'));
       await tester.pumpAndSettle();
-      expect(device.calls.where((c) => c == 4050), hasLength(1));
+      expect(device.calls.where((c) => c == 4065), hasLength(1));
     },
   );
   testWidgets(
@@ -197,14 +197,14 @@ void main() {
       expect(
         device.calls.every(
           (c) =>
-              [ChameleonCommand.getDeviceCapabilities.value, 4045].contains(c),
+              [ChameleonCommand.getDeviceCapabilities.value, 4060].contains(c),
         ),
         isTrue,
       );
       await tester.tap(find.text('Cancel staged upload'));
       await tester.pumpAndSettle();
-      expect(device.calls.where((c) => c == 4049), hasLength(1));
-      expect(device.calls.any((c) => [4048, 4050, 4051].contains(c)), isFalse);
+      expect(device.calls.where((c) => c == 4064), hasLength(1));
+      expect(device.calls.any((c) => [4063, 4065, 4066].contains(c)), isFalse);
       expect(
         tester
             .widget<TextButton>(
@@ -227,7 +227,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(device.calls, isNot(contains(4048)));
+      expect(device.calls, isNot(contains(4063)));
       expect(find.text('Save staged profile'), findsOneWidget);
       expect(
         tester
@@ -237,8 +237,8 @@ void main() {
       );
       await tester.tap(find.text('Save staged profile'));
       await tester.pumpAndSettle();
-      expect(device.calls.where((c) => c == 4048), hasLength(1));
-      expect(device.calls.any((c) => [4050, 4051].contains(c)), isFalse);
+      expect(device.calls.where((c) => c == 4063), hasLength(1));
+      expect(device.calls.any((c) => [4065, 4066].contains(c)), isFalse);
       expect(find.textContaining('Incomplete save: false'), findsOneWidget);
       expect(find.textContaining('Raw status: 010380'), findsOneWidget);
       expect(
