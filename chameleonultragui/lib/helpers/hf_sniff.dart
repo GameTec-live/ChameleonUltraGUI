@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+part 'hf_sniff_stateful_parser.dart';
+
 const _atqaBlockedFirstBytes = <int>{
   0x93,
   0x95,
