@@ -113,6 +113,8 @@ enum ChameleonCommand {
   scanPacTag(3014),
   writePacToT5577(3015),
   writeIdteckToT5577(3018),
+  scanPyramidTag(3021),
+  writePyramidToT5577(3037),
   ioProxDecodeRaw(3012),
   ioProxComposeID(3013),
   adcGenericRead(3009),
@@ -190,7 +192,9 @@ enum ChameleonCommand {
   getJablotronEmulatorID(5011),
 
   setIdteckEmulatorID(5012),
-  getIdteckEmulatorID(5013);
+  getIdteckEmulatorID(5013),
+  setPyramidEmulatorID(5018),
+  getPyramidEmulatorID(5019);
 
   const ChameleonCommand(this.value);
   final int value;
@@ -208,6 +212,7 @@ enum TagType {
   jablotron(180),
   hidProx(200),
   ioProx(201),
+  pyramid(202),
   idteck(310),
   mifareMini(1000),
   mifare1K(1001),
@@ -756,4 +761,78 @@ class IdteckCard extends LFCard {
     super.type = TagType.idteck,
     required super.uid,
   });
+}
+
+// The firmware returns the complete on-air frame, parity and CRC included.
+class PyramidCard extends LFCard {
+  factory PyramidCard.fromBytes(Uint8List bytes) {
+    if (bytes.length != 16) {
+      throw const FormatException('Pyramid frame must be exactly 16 bytes');
+    }
+
+    return PyramidCard._(bytes);
+  }
+
+  factory PyramidCard.fromUID(String uid) {
+    return PyramidCard.fromBytes(hexToBytes(uid));
+  }
+
+  PyramidCard._(Uint8List uid) : super(type: TagType.pyramid, uid: uid);
+
+  // Only a frame with the standard preamble has a published layout. Any other
+  // valid frame may carry a MAXSecure code, which has none.
+  bool get isStandard => uid[0] == 0x00 && uid[1] == 0x01 && uid[2] == 0x01;
+
+  // Mirrors the CLI's pyramid_decode: drop each byte's odd parity bit, then
+  // find the leading 1 that marks the start of the format field.
+  ({int formatLength, int? facilityCode, int cardNumber}) get decoded {
+    final bits = <int>[
+      for (final byte in uid.skip(1))
+        for (int bit = 7; bit >= 1; bit--) (byte >> bit) & 1,
+    ];
+
+    int read(int offset, int length) => bits
+        .skip(offset)
+        .take(length)
+        .fold(0, (value, bit) => (value << 1) | bit);
+
+    final sentinel = bits.indexOf(1);
+    final length = bits.length - (sentinel < 0 ? bits.length : sentinel) - 8;
+
+    if (length == 26) {
+      return (
+        formatLength: 26,
+        facilityCode: read(73, 8),
+        cardNumber: read(81, 16),
+      );
+    }
+
+    if (length == 45) {
+      return (
+        formatLength: 42,
+        facilityCode: read(53, 10),
+        cardNumber: read(63, 32),
+      );
+    }
+
+    return (
+      formatLength: length,
+      facilityCode: null,
+      cardNumber: read(81, 16),
+    );
+  }
+
+  @override
+  String toViewableString() {
+    if (!isStandard) {
+      return toString();
+    }
+
+    final info = decoded;
+    final facility =
+        info.facilityCode == null ? '' : ', FC: ${info.facilityCode}';
+
+    return '${info.cardNumber} (${info.formatLength}-bit$facility, '
+        '${toString()})';
+  }
 }

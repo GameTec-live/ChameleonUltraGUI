@@ -210,6 +210,14 @@ class BaseT55XXCardHelper extends AbstractWriteHelper {
       // cannot read back the tag for verification. Assume the T55xx write
       // succeeded if the firmware did not raise an error.
       return true;
+    } else if (card.tag == TagType.pyramid) {
+      await communicator.writePyramidToT55XX(hexToBytes(card.uid),
+          hexToBytes(newKey), [hexToBytes(currentKey), Uint8List(4)]);
+      // T55xx gives no write acknowledgement, and the firmware's reader
+      // decodes a T55xx copy of a Pyramid card only rarely. So an answer
+      // to the read-back must match, and no answer is not a failure.
+      var newCard = await communicator.readPyramid();
+      return newCard == null || newCard.toString() == card.uid;
     }
 
     return false;

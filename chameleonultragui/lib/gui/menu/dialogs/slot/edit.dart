@@ -128,6 +128,12 @@ class SlotEditMenuState extends State<SlotEditMenu> {
             await appState.communicator!.getIdteckEmulatorID();
         uidController.text = bytesToHexSpace(idteckCard.uid);
       } catch (_) {}
+    } else if (selectedType! == TagType.pyramid) {
+      try {
+        PyramidCard pyramidCard =
+            await appState.communicator!.getPyramidEmulatorID();
+        uidController.text = bytesToHexSpace(pyramidCard.uid);
+      } catch (_) {}
     } else if (isMifareClassic(selectedType!) ||
         isMifareUltralight(selectedType!) ||
         selectedType! == TagType.hf14a4) {
@@ -245,6 +251,9 @@ class SlotEditMenuState extends State<SlotEditMenu> {
           hexToBytes(uidController.text.replaceAll(' ', '')));
     } else if (selectedType! == TagType.idteck) {
       await appState.communicator!.setIdteckEmulatorID(
+          hexToBytes(uidController.text.replaceAll(' ', '')));
+    } else if (selectedType! == TagType.pyramid) {
+      await appState.communicator!.setPyramidEmulatorID(
           hexToBytes(uidController.text.replaceAll(' ', '')));
     } else if (isMifareClassic(selectedType!) ||
         isMifareUltralight(selectedType!) ||

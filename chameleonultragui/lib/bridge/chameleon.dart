@@ -670,6 +670,19 @@ class ChameleonCommunicator {
     return JablotronCard.fromBytes(resp.data);
   }
 
+  Future<PyramidCard?> readPyramid() async {
+    final response = await sendCmd(ChameleonCommand.scanPyramidTag);
+    // Firmware without Pyramid support answers with another status. Treat
+    // it like the no-tag answer, so the automatic LF scan moves on.
+    if (response == null ||
+        response.status != 0x40 ||
+        response.data.isEmpty) {
+      return null;
+    }
+
+    return PyramidCard.fromBytes(response.data);
+  }
+
   Future<void> setEM410XEmulatorID(Uint8List uid) async {
     await sendCmd(ChameleonCommand.setEM410XemulatorID, data: uid);
   }
@@ -692,6 +705,19 @@ class ChameleonCommunicator {
 
   Future<void> setJablotronEmulatorID(Uint8List uid) async {
     await sendCmd(ChameleonCommand.setJablotronEmulatorID, data: uid);
+  }
+
+  Future<void> setPyramidEmulatorID(Uint8List uid) async {
+    if (uid.length != 16) {
+      throw ArgumentError('Pyramid frame must be exactly 16 bytes');
+    }
+
+    final response =
+        await sendCmd(ChameleonCommand.setPyramidEmulatorID, data: uid);
+    if (response == null || response.status != 0x00) {
+      throw StateError('Setting the Pyramid frame failed (status: '
+          '${response == null ? "no response" : "0x${response.status.toRadixString(16)}"})');
+    }
   }
 
   Future<void> setIdteckEmulatorID(Uint8List uid) async {
@@ -828,6 +854,24 @@ class ChameleonCommunicator {
     }
 
     throw ('HF sniff failed with status 0x${resp.status.toRadixString(16)}');
+  }
+
+  Future<void> writePyramidToT55XX(
+      Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys) async {
+    List<int> keys = [];
+
+    keys.addAll(newKey);
+
+    for (var oldKey in oldKeys) {
+      keys.addAll(oldKey);
+    }
+
+    final response = await sendCmd(ChameleonCommand.writePyramidToT5577,
+        data: Uint8List.fromList([...uid, ...newKey, ...keys]));
+    if (response == null || response.status != 0x40) {
+      throw StateError('T55xx write failed (status: '
+          '${response == null ? "no response" : "0x${response.status.toRadixString(16)}"})');
+    }
   }
 
   Future<void> writeIdteckToT55XX(
@@ -1239,6 +1283,16 @@ class ChameleonCommunicator {
   Future<JablotronCard> getJablotronEmulatorID() async {
     return JablotronCard.fromBytes(
         (await sendCmd(ChameleonCommand.getJablotronEmulatorID))!.data);
+  }
+
+  Future<PyramidCard> getPyramidEmulatorID() async {
+    final response = await sendCmd(ChameleonCommand.getPyramidEmulatorID);
+    if (response == null || response.status != 0x00) {
+      throw StateError('Reading the Pyramid frame failed (status: '
+          '${response == null ? "no response" : "0x${response.status.toRadixString(16)}"})');
+    }
+
+    return PyramidCard.fromBytes(response.data);
   }
 
   Future<IdteckCard> getIdteckEmulatorID() async {

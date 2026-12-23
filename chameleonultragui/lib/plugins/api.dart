@@ -182,6 +182,7 @@ class PluginApi {
       TagType.ioProx: device.setIoProxEmulatorID,
       TagType.jablotron: device.setJablotronEmulatorID,
       TagType.idteck: device.setIdteckEmulatorID,
+      TagType.pyramid: device.setPyramidEmulatorID,
     };
     final hf =
         isMifareClassic(card.tag) ||
