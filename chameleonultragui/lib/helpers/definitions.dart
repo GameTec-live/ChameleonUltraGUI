@@ -122,6 +122,14 @@ enum ChameleonCommand {
   writeJablotronToT5577(3020),
   lfSniff(3031),
 
+  sl1Status(4060),
+  sl1Begin(4061),
+  sl1Write(4062),
+  sl1Save(4063),
+  sl1Cancel(4064),
+  sl1Clear(4065),
+  sl1SetEnabled(4066),
+
   mf1LoadBlockData(4000),
   mf1SetAntiCollision(4001),
 
