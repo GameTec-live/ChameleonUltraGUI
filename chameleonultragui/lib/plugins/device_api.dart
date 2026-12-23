@@ -50,6 +50,7 @@ extension _DeviceMethods on PluginApi {
       'device.readViking': (_) async => device.readViking(),
       'device.readPac': (_) async => device.readPac(),
       'device.readIoProx': (_) async => device.readIoProx(),
+      'device.readPyramid': (_) async => device.readPyramid(),
       'device.readJablotron': (_) async => device.readJablotron(),
       'device.getDeviceChipID': (a) async {
         return await device.getDeviceChipID();
@@ -169,6 +170,10 @@ extension _DeviceMethods on PluginApi {
         await device.setJablotronEmulatorID(PluginApi.bytes(a[0]));
         return null;
       },
+      'device.setPyramidEmulatorID': (a) async {
+        await device.setPyramidEmulatorID(PluginApi.bytes(a[0]));
+        return null;
+      },
       'device.setIdteckEmulatorID': (a) async {
         await device.setIdteckEmulatorID(PluginApi.bytes(a[0]));
         return null;
@@ -215,6 +220,14 @@ extension _DeviceMethods on PluginApi {
       },
       'device.writeIoProxToT55XX': (a) async {
         await device.writeIoProxToT55XX(
+          PluginApi.bytes(a[0]),
+          PluginApi.bytes(a[1]),
+          PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
+        );
+        return null;
+      },
+      'device.writePyramidToT55XX': (a) async {
+        await device.writePyramidToT55XX(
           PluginApi.bytes(a[0]),
           PluginApi.bytes(a[1]),
           PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
