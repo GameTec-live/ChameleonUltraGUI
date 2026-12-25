@@ -146,22 +146,8 @@ void main() {
     (true, "{newKey = 'AABBCCDD'}", 'AABBCCDD0000000020206666512436481992042702'),
     (true, '{}', '000000000000000020206666512436481992042701'),
     (false, "{newKey = 'AABBCCDD'}", 'AABBCCDD000000005124364819920427'),
-    (
-      true,
-      "{newKey = '00000000', setPassword = true}",
-      '000000000000000020206666512436481992042702',
-    ),
-    (
-      true,
-      "{newKey = 'AABBCCDD', setPassword = false}",
-      'AABBCCDD0000000020206666512436481992042701',
-    ),
-    (
-      false,
-      "{newKey = 'AABBCCDD', setPassword = true}",
-      'AABBCCDD000000005124364819920427',
-    ),
-    (false, '{setPassword = false}', null),
+    (true, "{newKey = '00000000'}", '000000000000000020206666512436481992042702'),
+    (false, '{}', '00000000000000005124364819920427'),
   ]) {
     testWidgets('T55xx write with $options, opt-in firmware: $optIn', (
       tester,
@@ -174,9 +160,8 @@ void main() {
       ]);
       final plugin = Plugin(
         name: 'Write',
-        code: tail == null
-            ? 'assert(not pcall(chameleon.cards.write, chameleon.cards.list()[1], $options))'
-            : 'assert(chameleon.cards.write(chameleon.cards.list()[1], $options))',
+        code:
+            'assert(chameleon.cards.write(chameleon.cards.list()[1], $options))',
       );
       late PluginApi api;
       await tester.pumpWidget(
@@ -195,10 +180,8 @@ void main() {
         () => PluginRuntime().run(plugin, api.methods.keys, api.call),
       );
       expect(
-        device.written == null
-            ? null
-            : bytesToHex(device.written!).toUpperCase(),
-        tail == null ? null : 'ABCDEF0123$tail',
+        bytesToHex(device.writes.single).toUpperCase(),
+        'ABCDEF0123$tail',
       );
     });
   }
@@ -208,45 +191,26 @@ void main() {
       final device = _T55xxDevice(optIn);
       app.connector = _PreferenceSerial();
       app.communicator = device;
-      final api = await host(tester, Plugin(name: 'Write', code: ''));
-      expect(await api.call('device.isT55xxPasswordOptIn', []), optIn);
-
-      for (final type in [
-        'EM410Xto',
-        'HIDProxTo',
-        'VikingTo',
-        'JablotronTo',
-        'PacTo',
-        'IoProxTo',
-        'IdteckTo',
-      ]) {
-        Future<String> write([Map<String, Object?>? options]) async {
-          device.written = null;
-          await api.call('device.write${type}T55XX', [
-            [1, 2, 3, 4, 5],
-            [0, 0, 0, 0],
-            [
-              [0x20, 0x20, 0x66, 0x66],
-            ],
-            ?options,
-          ]);
-          return bytesToHex(device.written!);
-        }
-
-        const request = '01020304050000000020206666';
-        expect(await write(), request, reason: type);
-        expect(
-          await write({'setPassword': true}),
+      await run(tester, '''
+        local device = chameleon.device
+        assert(device.isT55xxPasswordOptIn() == $optIn)
+        for _, write in ipairs({
+          device.writeEM410XtoT55XX, device.writeHIDProxToT55XX,
+          device.writeVikingToT55XX, device.writeJablotronToT55XX,
+          device.writePacToT55XX, device.writeIoProxToT55XX,
+          device.writeIdteckToT55XX,
+        }) do
+          write({1, 2, 3, 4, 5}, {0, 0, 0, 0}, {{32, 32, 102, 102}})
+          write({1, 2, 3, 4, 5}, nil, {{32, 32, 102, 102}})
+        end
+      ''');
+      const request = '01020304050000000020206666';
+      expect(device.writes.map(bytesToHex), [
+        for (var i = 0; i < 7; i++) ...[
           optIn ? '${request}02' : request,
-          reason: type,
-        );
-        if (optIn) {
-          expect(await write({'setPassword': false}), '${request}01');
-        } else {
-          await expectLater(write({'setPassword': false}), throwsStateError);
-          expect(device.written, isNull, reason: type);
-        }
-      }
+          optIn ? '${request}01' : request,
+        ],
+      ]);
     });
   }
 
@@ -545,10 +509,10 @@ class _SlotDevice extends ChameleonCommunicator {
   Future<void> saveSlotData() async {}
 }
 
-/// Answers the T55xx feature query and keeps the last T55xx write request.
+/// Answers the T55xx feature query and keeps the T55xx write requests.
 class _T55xxDevice extends ChameleonCommunicator {
   final bool optIn;
-  Uint8List? written;
+  final writes = <Uint8List>[];
 
   _T55xxDevice(this.optIn) : super(Logger(level: Level.off));
 
@@ -560,7 +524,7 @@ class _T55xxDevice extends ChameleonCommunicator {
     bool skipReceive = false,
     bool firstRun = false,
   }) async {
-    if (cmd.name.startsWith('write')) written = data;
+    if (cmd.name.startsWith('write')) writes.add(data!);
     return ChameleonMessage(
       command: cmd.value,
       status: 0x68,
@@ -572,7 +536,7 @@ class _T55xxDevice extends ChameleonCommunicator {
         ChameleonCommand.getT55xxWriteFeatures => Uint8List.fromList([1]),
         ChameleonCommand.scanEM410Xtag => Uint8List.fromList([
           ...u16ToBytes(TagType.em410X.value),
-          ...written!.sublist(0, 5),
+          ...writes.last.sublist(0, 5),
         ]),
         _ => Uint8List(0),
       },

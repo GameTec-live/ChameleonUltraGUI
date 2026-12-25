@@ -2,8 +2,8 @@ part of 'api.dart';
 
 // Typed adapters deliberately retain communicator method names and signatures.
 extension _DeviceMethods on PluginApi {
-  /// Runs a T55xx [write] with the arguments `(uid, newKey, oldKeys, {setPassword}?)`.
-  /// Without `setPassword` the firmware's default applies: opt-in firmware sets none.
+  /// Runs a T55xx [write] with the arguments `(uid, newKey?, oldKeys)`. A given key is set
+  /// as the password; without one, only older firmware sets a password (00000000).
   Future<Object?> _writeT55xx(
     Future<void> Function(
       Uint8List uid,
@@ -14,15 +14,12 @@ extension _DeviceMethods on PluginApi {
     write,
     List<Object?> a,
   ) async {
-    final options = a.elementAtOrNull(3) as Map?;
-    final setPassword = options?['setPassword'] as bool?;
+    final newKey = a[1];
     await write(
       PluginApi.bytes(a[0]),
-      PluginApi.bytes(a[1]),
+      newKey == null ? hexToBytes(t55xxNoPasswordKey) : PluginApi.bytes(newKey),
       PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
-      setPassword: setPassword != null && await _t55xxPasswordOptIn(setPassword)
-          ? setPassword
-          : null,
+      setPassword: await device.isT55xxPasswordOptIn() ? newKey != null : null,
     );
     return null;
   }
