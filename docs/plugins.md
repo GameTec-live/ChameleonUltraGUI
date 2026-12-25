@@ -147,7 +147,7 @@ All calls below are under `chameleon`.
 | `cards.list()` | Saved card tables |
 | `cards.save(card)` | Upserts a card by ID; returns its ID |
 | `cards.read(options?)` | Reads an HF card to a saved-card table without saving it; options `name`, `keys` (array of six-byte keys). Classic uses existing dictionary checks, recovery and dump logic; Ultralight uses unauthenticated page reads. Protected Ultralight flows can use raw/auth methods below. |
-| `cards.write(card, options?)` | Uses existing card writers; returns success. Classic options: `method` (`gen1`, `gen2`, `gen3`; autodetected if omitted), `keys`, `vanitySak`. Ultralight: `key` (hex password/authentication key; omitted or empty means no password). T55xx: `currentKey`, `newKey` (eight hex characters; defaults `00000000`). |
+| `cards.write(card, options?)` | Uses existing card writers; returns success. Classic options: `method` (`gen1`, `gen2`, `gen3`; autodetected if omitted), `keys`, `vanitySak`. Ultralight: `key` (hex password/authentication key; omitted or empty means no password). T55xx: `currentKey`, `newKey` (eight hex characters; defaults `00000000`). Any other `newKey` is set as the tag's password; with the default, firmware with opt-in passwords writes no password and older firmware sets `00000000`. |
 | `dictionaries.list()` | Saved dictionary tables, including `id`, `name`, `keys`, `keyLength` |
 | `classic.checkKeys(keys?)` | Checks supplied six-byte keys and built-in defaults |
 | `classic.recover(keys?)` | Checks keys then uses existing recovery logic |
@@ -173,6 +173,8 @@ LF readers `device.readEM410X()`, `readHIDProx()`, `readViking()`, `readPac()`,
 `readIoProx()`, `readJablotron()` return `{uid = bytes, type = enumName}` or nil.
 LF emulator setters and T55xx writes are also available below. Firmware-specific
 operations outside the typed surface remain accessible through `device.raw`.
+On firmware with opt-in passwords, the `device.write…ToT55XX` methods set no password;
+use `cards.write` with `newKey` for that.
 
 ## Saved data management
 
