@@ -1278,17 +1278,16 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                     ]),
               ),
               Expanded(
-                  child: SingleChildScrollView(
-                      child: AlignedGridView.count(
+                  child: AlignedGridView.count(
                           clipBehavior: Clip.antiAlias,
-                          physics: const NeverScrollableScrollPhysics(),
+                          // Only scroll when the content doesn't fit
+                          physics: const ScrollPhysics(),
                           padding: const EdgeInsets.all(10),
                           crossAxisCount:
                               MediaQuery.of(context).size.width >= 700 ? 2 : 1,
                           crossAxisSpacing: 10,
                           mainAxisSpacing: 10,
                           itemCount: folders.length + tags.length,
-                          shrinkWrap: true,
                           itemBuilder: (BuildContext context, int index) {
                             if (index < folders.length) {
                               final folder = folders[index];
@@ -1447,7 +1446,7 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                 ),
                               ],
                             );
-                          }))),
+                          })),
             ])),
           ),
           Expanded(
@@ -1566,10 +1565,10 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                     ]),
               ),
               Expanded(
-                  child: SingleChildScrollView(
-                      child: AlignedGridView.count(
+                  child: AlignedGridView.count(
                           clipBehavior: Clip.antiAlias,
-                          physics: const NeverScrollableScrollPhysics(),
+                          // Only scroll when the content doesn't fit
+                          physics: const ScrollPhysics(),
                           padding: const EdgeInsets.all(10),
                           crossAxisCount:
                               MediaQuery.of(context).size.width >= 700 ? 2 : 1,
@@ -1577,7 +1576,6 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                           mainAxisSpacing: 10,
                           itemCount:
                               dictionaryFolders.length + dictionaries.length,
-                          shrinkWrap: true,
                           itemBuilder: (BuildContext context, int index) {
                             if (index < dictionaryFolders.length) {
                               final folder = dictionaryFolders[index];
@@ -1713,7 +1711,7 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                 ),
                               ],
                             );
-                          }))),
+                          })),
             ])),
           ),
         ],
