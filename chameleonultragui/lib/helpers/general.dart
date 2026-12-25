@@ -380,6 +380,14 @@ AnimationSetting getAnimationModeType(int value) {
   }
 }
 
+/// Whether [saveTag] has a dump to write as .bin. LF and ISO14443-4 cards only
+/// have an ID, and an Ultralight/NTAG may be saved without its pages. MIFARE
+/// Classic is always padded to a full dump.
+bool canSaveTagAsBin(CardSave tag) =>
+    isMifareClassic(tag.tag) ||
+    (chameleonTagToFrequency(tag.tag) != TagFrequency.lf &&
+        tag.data.any((block) => block.isNotEmpty));
+
 Future<void> saveTag(CardSave tag, BuildContext context, bool bin) async {
   var localizations = AppLocalizations.of(context)!;
   if (bin) {

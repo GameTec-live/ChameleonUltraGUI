@@ -362,7 +362,7 @@ class CardViewMenuState extends State<CardViewMenu> {
                       return AlertDialog(
                         title: Text(localizations.select_save_format),
                         actions: [
-                          if (isMifareClassic(currentSavedCard.tag))
+                          if (canSaveTagAsBin(currentSavedCard))
                             ElevatedButton(
                               onPressed: () async {
                                 await saveTag(currentSavedCard, context, true);
