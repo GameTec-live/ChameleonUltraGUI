@@ -4,6 +4,7 @@ import 'package:chameleonultragui/gui/component/card_list.dart';
 import 'package:chameleonultragui/gui/component/toggle_buttons.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/slot_dump.dart';
+import 'package:chameleonultragui/gui/menu/dialogs/slot/run_on_slot.dart';
 import 'package:flutter/material.dart';
 import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/helpers/hf14a4_slot.dart';
@@ -16,12 +17,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 
 class SlotExportMenu extends StatefulWidget {
+  final int slot;
   final SlotNames names;
   final EnabledSlotInfo enabledSlotInfo;
   final SlotTypes slotTypes;
 
   const SlotExportMenu(
       {super.key,
+      required this.slot,
       required this.names,
       required this.enabledSlotInfo,
       required this.slotTypes});
@@ -33,6 +36,10 @@ class SlotExportMenu extends StatefulWidget {
 class SlotExportMenuState extends State<SlotExportMenu> {
   TagFrequency exportFrequency = TagFrequency.unknown;
 
+  Future<CardSave?> readSlot(TagFrequency frequency) => runOnSlot(
+      context, widget.slot, (_) => rebuildCardSaveFromSlot(frequency));
+
+  /// Reads the active slot.
   Future<CardSave?> rebuildCardSaveFromSlot(TagFrequency frequency) async {
     var appState = context.read<ChameleonGUIState>();
 
@@ -100,7 +107,7 @@ class SlotExportMenuState extends State<SlotExportMenu> {
 
     CardSave modify = card;
     CardSave? newCard =
-        await rebuildCardSaveFromSlot(chameleonTagToFrequency(card.tag));
+        await readSlot(chameleonTagToFrequency(card.tag));
 
     if (newCard == null) {
       return;
@@ -171,7 +178,7 @@ class SlotExportMenuState extends State<SlotExportMenu> {
       actions: [
         ElevatedButton(
           onPressed: () async {
-            CardSave? cardSave = await rebuildCardSaveFromSlot(exportFrequency);
+            CardSave? cardSave = await readSlot(exportFrequency);
 
             if (cardSave == null) {
               return;
@@ -191,7 +198,7 @@ class SlotExportMenuState extends State<SlotExportMenu> {
         ),
         ElevatedButton(
           onPressed: () async {
-            CardSave? tag = await rebuildCardSaveFromSlot(exportFrequency);
+            CardSave? tag = await readSlot(exportFrequency);
             if (context.mounted && tag != null) {
               await showDialog(
                 context: context,

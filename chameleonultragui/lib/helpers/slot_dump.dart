@@ -47,6 +47,29 @@ class _CheckedCommunicator extends ChameleonCommunicator {
   }
 }
 
+/// Runs [action] with [slot] active, as the commands for the emulator memory
+/// only reach the active slot. The previously active slot is active again
+/// afterwards, also if [action] fails.
+///
+/// Nothing else may use the active slot meanwhile, so call this from the UI
+/// through `runOnSlot`.
+Future<T> withActiveSlot<T>(
+  ChameleonCommunicator communicator,
+  int slot,
+  Future<T> Function() action,
+) async {
+  final device = _CheckedCommunicator(communicator);
+  final previous = await device.getActiveSlot();
+  if (previous == slot) return action();
+
+  try {
+    await device.activateSlot(slot);
+    return await action();
+  } finally {
+    await device.activateSlot(previous);
+  }
+}
+
 /// Size in bytes and number of the blocks (Classic) or pages (Ultralight) in
 /// the emulator memory of [type].
 ({int size, int count}) _dumpUnits(TagType type) => isMifareUltralight(type)

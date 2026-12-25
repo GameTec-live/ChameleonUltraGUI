@@ -80,6 +80,24 @@ class FakeSlotDevice extends ChameleonCommunicator {
         }
       case ChameleonCommand.setActiveSlot:
         activeSlot = data[0];
+      case ChameleonCommand.setSlotEnable:
+        final [slot, frequency, enabled] = data;
+        if (frequency == TagFrequency.hf.value) {
+          enabledSlots[slot].hf = enabled == 1;
+        } else {
+          enabledSlots[slot].lf = enabled == 1;
+        }
+        // The firmware does this no matter if the slot was active
+        if (!enabledSlots[slot].any()) {
+          activeSlot = [
+            for (var i = 1; i <= 8; i++) (slot + i) % 8,
+          ].firstWhere((i) => enabledSlots[i].any(), orElse: () => activeSlot);
+        }
+      case ChameleonCommand.getSlotTagNick:
+        final names = slotNames[data[0]];
+        return utf8.encode(
+          data[1] == TagFrequency.hf.value ? names.hf : names.lf,
+        );
       case ChameleonCommand.getActiveSlot:
         return [activeSlot];
       case ChameleonCommand.getSlotInfo:

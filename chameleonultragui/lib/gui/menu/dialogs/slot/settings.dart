@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:chameleonultragui/gui/component/error_page.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/slot/edit.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/slot/export.dart';
+import 'package:chameleonultragui/gui/menu/dialogs/slot/run_on_slot.dart';
 import 'package:chameleonultragui/gui/menu/pages/dump_editor.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
@@ -42,8 +43,6 @@ class SlotSettingsState extends State<SlotSettings> {
     var appState = context.read<ChameleonGUIState>();
     var localizations = AppLocalizations.of(context)!;
 
-    await appState.communicator!.activateSlot(widget.slot);
-
     try {
       String name = (await appState.communicator!
               .getSlotTagName(widget.slot, TagFrequency.hf))
@@ -69,7 +68,7 @@ class SlotSettingsState extends State<SlotSettings> {
     enabledSlot = (await appState.communicator!.getEnabledSlots())[widget.slot];
     slotTypes = (await appState.communicator!.getSlotTagTypes())[widget.slot];
 
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   void updateSlot(String name, TagFrequency frequency, TagType type) {
@@ -86,10 +85,52 @@ class SlotSettingsState extends State<SlotSettings> {
     setState(() {});
   }
 
+  Future<void> editSlot(TagFrequency frequency) async {
+    var isHf = frequency == TagFrequency.hf;
+    await showDialog<String>(
+        context: context,
+        builder: (BuildContext context) => SlotEditMenu(
+            name: isHf ? names.hf : names.lf,
+            isEnabled: isHf ? enabledSlot.hf : enabledSlot.lf,
+            slotType: isHf ? slotTypes.hf : slotTypes.lf,
+            frequency: frequency,
+            slot: widget.slot,
+            update: updateSlot));
+
+    // The edit dialog leaves this slot active. Going back to the previous one
+    // here isn't safe: a save goes on when its dialog is dismissed, and would
+    // then write to the wrong slot.
+    widget.refresh();
+  }
+
+  Future<void> setEnabled(TagFrequency frequency, bool value) async {
+    var isHf = frequency == TagFrequency.hf;
+    var device = context.read<ChameleonGUIState>().communicator!;
+
+    if (value || (isHf ? enabledSlot.lf : enabledSlot.hf)) {
+      await device.enableSlot(widget.slot, frequency, value);
+    } else {
+      // Disabling a whole slot makes the firmware activate the next enabled
+      // one, even if this slot wasn't active
+      await runOnSlot(context, widget.slot,
+          (device) => device.enableSlot(widget.slot, frequency, value));
+    }
+
+    if (mounted) {
+      setState(() {
+        if (isHf) {
+          enabledSlot.hf = value;
+        } else {
+          enabledSlot.lf = value;
+        }
+      });
+    }
+    widget.refresh();
+  }
+
   Future<void> openHfDumpEditor() async {
     var appState = context.read<ChameleonGUIState>();
     var localizations = AppLocalizations.of(context)!;
-    var navigator = Navigator.of(context);
     var scaffoldMessenger = ScaffoldMessenger.of(context);
 
     void showError(Object e) {
@@ -99,33 +140,15 @@ class SlotSettingsState extends State<SlotSettings> {
       ));
     }
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext context) => AlertDialog(
-        content: Row(
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(width: 16),
-            Expanded(child: Text(localizations.please_wait)),
-          ],
-        ),
-      ),
-    );
-
     CardSave card;
     try {
-      await appState.communicator!.activateSlot(widget.slot);
-      card = await readHfDumpFromSlot(
-          appState.communicator!, names.hf, slotTypes.hf);
+      card = await runOnSlot(context, widget.slot,
+          (device) => readHfDumpFromSlot(device, names.hf, slotTypes.hf));
     } catch (e) {
       appState.log!.e("Failed to read slot dump: $e");
-      navigator.pop();
       showError(e);
       return;
     }
-
-    navigator.pop();
 
     if (!mounted) {
       return;
@@ -149,10 +172,13 @@ class SlotSettingsState extends State<SlotSettings> {
     }
 
     ValueNotifier<double> progress = ValueNotifier<double>(0);
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext context) => AlertDialog(
+    try {
+      await runOnSlot(
+        context,
+        widget.slot,
+        (device) => writeHfDumpToSlot(
+            device, widget.slot, slotTypes.hf, editedDump!,
+            onProgress: (p) => progress.value = p / 100),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -165,18 +191,11 @@ class SlotSettingsState extends State<SlotSettings> {
             ),
           ],
         ),
-      ),
-    );
-
-    try {
-      await writeHfDumpToSlot(
-          appState.communicator!, widget.slot, slotTypes.hf, editedDump!,
-          onProgress: (p) => progress.value = p / 100);
+      );
     } catch (e) {
       appState.log!.e("Failed to write slot dump: $e");
       showError(e);
     } finally {
-      navigator.pop();
       progress.dispose();
     }
   }
@@ -216,6 +235,7 @@ class SlotSettingsState extends State<SlotSettings> {
                                   context: context,
                                   builder: (BuildContext context) =>
                                       SlotExportMenu(
+                                          slot: widget.slot,
                                           names: names,
                                           enabledSlotInfo: enabledSlot,
                                           slotTypes: slotTypes));
@@ -236,18 +256,7 @@ class SlotSettingsState extends State<SlotSettings> {
                           const Spacer(),
                           IconButton(
                             tooltip: localizations.edit_slot_data,
-                            onPressed: () async {
-                              showDialog<String>(
-                                  context: context,
-                                  builder: (BuildContext context) =>
-                                      SlotEditMenu(
-                                          name: names.hf,
-                                          isEnabled: enabledSlot.hf,
-                                          slotType: slotTypes.hf,
-                                          frequency: TagFrequency.hf,
-                                          slot: widget.slot,
-                                          update: updateSlot));
-                            },
+                            onPressed: () => editSlot(TagFrequency.hf),
                             icon: const Icon(Icons.edit),
                           ),
                           IconButton(
@@ -295,16 +304,8 @@ class SlotSettingsState extends State<SlotSettings> {
                           ),
                           Switch(
                             value: enabledSlot.hf,
-                            onChanged: (bool value) async {
-                              await appState.communicator!.enableSlot(
-                                  widget.slot, TagFrequency.hf, value);
-
-                              setState(() {
-                                enabledSlot.hf = value;
-                              });
-
-                              widget.refresh();
-                            },
+                            onChanged: (bool value) =>
+                                setEnabled(TagFrequency.hf, value),
                           ),
                         ],
                       ),
@@ -331,18 +332,7 @@ class SlotSettingsState extends State<SlotSettings> {
                           const Spacer(),
                           IconButton(
                             tooltip: localizations.edit_slot_data,
-                            onPressed: () async {
-                              showDialog<String>(
-                                  context: context,
-                                  builder: (BuildContext context) =>
-                                      SlotEditMenu(
-                                          name: names.lf,
-                                          isEnabled: enabledSlot.lf,
-                                          slotType: slotTypes.lf,
-                                          frequency: TagFrequency.lf,
-                                          slot: widget.slot,
-                                          update: updateSlot));
-                            },
+                            onPressed: () => editSlot(TagFrequency.lf),
                             icon: const Icon(Icons.edit),
                           ),
                           IconButton(
@@ -382,16 +372,8 @@ class SlotSettingsState extends State<SlotSettings> {
                           ),
                           Switch(
                             value: enabledSlot.lf,
-                            onChanged: (bool value) async {
-                              await appState.communicator!.enableSlot(
-                                  widget.slot, TagFrequency.lf, value);
-
-                              setState(() {
-                                enabledSlot.lf = value;
-                              });
-
-                              widget.refresh();
-                            },
+                            onChanged: (bool value) =>
+                                setEnabled(TagFrequency.lf, value),
                           ),
                         ],
                       ),
