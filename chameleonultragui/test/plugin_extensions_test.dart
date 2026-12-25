@@ -467,11 +467,11 @@ class _SlotDevice extends ChameleonCommunicator {
   }
 
   @override
-  Future<void> setSlotTagName(
+  Future<bool> setSlotTagName(
     int index,
     String name,
     TagFrequency frequency,
-  ) async {}
+  ) async => true;
   @override
   Future<void> saveSlotData() async {}
 }

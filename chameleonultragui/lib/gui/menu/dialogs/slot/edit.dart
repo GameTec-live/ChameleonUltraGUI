@@ -47,22 +47,54 @@ class SlotEditMenuState extends State<SlotEditMenu> {
   TextEditingController ultralightSignatureController = TextEditingController();
   List<TextEditingController> ultralightCounterControllers = [];
 
-  TextEditingController hidTypeController = TextEditingController(text: '1');
+  TextEditingController hidTypeController = TextEditingController();
   TextEditingController facilityCodeController = TextEditingController();
   TextEditingController issueLevelController = TextEditingController();
   TextEditingController oemController = TextEditingController();
 
   TagType? selectedType;
+  // Type the shown values were loaded for, unknown while there are none
   TagType previousTagType = TagType.unknown;
   EmulatorSettings? emulatorSettings;
   Mf1PrngType? mf1PrngType;
   int detectionCount = 0;
 
+  Future<void>? _info;
+  // Loading or saving
+  bool _busy = false;
+  // Why the last change failed, shown until a change succeeds
+  String? _error;
+  // Type the slot has on the device. A save can fail after changing it.
+  late TagType _slotType;
+  bool _typeChangeUnfinished = false;
+
   @override
   void initState() {
     super.initState();
-    selectedType = widget.slotType;
+    selectedType = _slotType = widget.slotType;
     nameController.text = widget.name;
+    loadInfo();
+  }
+
+  @override
+  void dispose() {
+    for (var controller in [
+      nameController,
+      uidController,
+      sakController,
+      atqaController,
+      atsController,
+      ultralightVersionController,
+      ultralightSignatureController,
+      ...ultralightCounterControllers,
+      hidTypeController,
+      facilityCodeController,
+      issueLevelController,
+      oemController,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
   }
 
   String getMf1PrngLabel(Mf1PrngType type, AppLocalizations localizations) {
@@ -76,67 +108,107 @@ class SlotEditMenuState extends State<SlotEditMenu> {
     }
   }
 
-  Future<void> updateInfo() async {
-    var appState = context.watch<ChameleonGUIState>();
+  /// Loads the values [selectedType] needs on top of the ones already shown.
+  void loadInfo() {
     if (previousTagType == selectedType ||
         isMifareClassic(previousTagType) && isMifareClassic(selectedType!)) {
+      previousTagType = selectedType!;
       return;
     }
+
+    _busy = true;
+    previousTagType = TagType.unknown;
+    emulatorSettings = null;
+    mf1PrngType = null;
+    detectionCount = 0;
+    _info = updateInfo().whenComplete(() {
+      _busy = false;
+      if (mounted) {
+        setState(() {});
+      }
+    })
+      // The FutureBuilder shows the error, but may subscribe after it occurs
+      ..ignore();
+  }
+
+  /// Shows a value from the device, unless there already is one, as that may
+  /// have been typed.
+  void _fill(TextEditingController controller, String value) {
+    if (mounted && controller.text.isEmpty) {
+      controller.text = value;
+    }
+  }
+
+  /// Like [_fill], but also replaces a UID that can't be valid for the type.
+  void _fillUid(Uint8List uid) {
+    if (mounted &&
+        uid.isNotEmpty &&
+        validateUid(uidController.text, AppLocalizations.of(context)!,
+                selectedType!) !=
+            null) {
+      uidController.text = bytesToHexSpace(uid);
+    }
+  }
+
+  /// Reads the slot. The device answers without data, causing a [RangeError],
+  /// if it has no such value, usually because the slot still has another type.
+  /// The value stays empty then, while other errors fail the load.
+  Future<void> updateInfo() async {
+    var appState = context.read<ChameleonGUIState>();
 
     await appState.communicator!.activateSlot(widget.slot);
 
     if (isEM410X(selectedType!)) {
       try {
-        uidController.text =
-            bytesToHexSpace(await appState.communicator!.getEM410XEmulatorID());
-      } catch (_) {}
+        _fillUid(await appState.communicator!.getEM410XEmulatorID());
+      } on RangeError catch (_) {}
     } else if (selectedType! == TagType.hidProx) {
       try {
         HIDCard hidCard = await appState.communicator!.getHIDProxEmulatorID();
-        uidController.text = bytesToHexSpace(hidCard.uid);
-        hidTypeController.text = hidCard.hidType.toString();
-        facilityCodeController.text = hidCard.facilityCode.toString();
-        issueLevelController.text = hidCard.issueLevel.toString();
-        oemController.text = hidCard.oem.toString();
-      } catch (_) {}
+        _fillUid(hidCard.uid);
+        _fill(hidTypeController, hidCard.hidType.toString());
+        _fill(facilityCodeController, hidCard.facilityCode.toString());
+        _fill(issueLevelController, hidCard.issueLevel.toString());
+        _fill(oemController, hidCard.oem.toString());
+      } on RangeError catch (_) {}
     } else if (selectedType! == TagType.viking) {
       try {
         VikingCard vikingCard =
             await appState.communicator!.getVikingEmulatorID();
-        uidController.text = bytesToHexSpace(vikingCard.uid);
-      } catch (_) {}
+        _fillUid(vikingCard.uid);
+      } on RangeError catch (_) {}
     } else if (selectedType! == TagType.jablotron) {
       try {
         JablotronCard jablotronCard =
             await appState.communicator!.getJablotronEmulatorID();
-        uidController.text = bytesToHexSpace(jablotronCard.uid);
-      } catch (_) {}
+        _fillUid(jablotronCard.uid);
+      } on RangeError catch (_) {}
     } else if (selectedType! == TagType.pac) {
       try {
         PacCard pacCard = await appState.communicator!.getPacEmulatorID();
-        uidController.text = bytesToHexSpace(pacCard.uid);
-      } catch (_) {}
+        _fillUid(pacCard.uid);
+      } on RangeError catch (_) {}
     } else if (selectedType! == TagType.ioProx) {
       try {
         IoProxCard ioProxCard =
             await appState.communicator!.getIoProxEmulatorID();
-        uidController.text = bytesToHexSpace(ioProxCard.uid);
-      } catch (_) {}
+        _fillUid(ioProxCard.uid);
+      } on RangeError catch (_) {}
     } else if (selectedType! == TagType.idteck) {
       try {
         IdteckCard idteckCard =
             await appState.communicator!.getIdteckEmulatorID();
-        uidController.text = bytesToHexSpace(idteckCard.uid);
-      } catch (_) {}
+        _fillUid(idteckCard.uid);
+      } on RangeError catch (_) {}
     } else if (isMifareClassic(selectedType!) ||
         isMifareUltralight(selectedType!) ||
         selectedType! == TagType.hf14a4) {
       try {
         CardData data = await appState.communicator!.mf1GetAntiCollData();
-        uidController.text = bytesToHexSpace(data.uid);
-        sakController.text = bytesToHex(u8ToBytes(data.sak));
-        atqaController.text = bytesToHexSpace(data.atqa);
-        atsController.text = bytesToHexSpace(data.ats);
+        _fillUid(data.uid);
+        _fill(sakController, bytesToHex(u8ToBytes(data.sak)));
+        _fill(atqaController, bytesToHexSpace(data.atqa));
+        _fill(atsController, bytesToHexSpace(data.ats));
 
         if (isMifareClassic(selectedType!)) {
           emulatorSettings =
@@ -149,28 +221,29 @@ class SlotEditMenuState extends State<SlotEditMenu> {
 
           try {
             mf1PrngType = await appState.communicator!.getMf1PrngType();
-          } catch (_) {
-            mf1PrngType = null;
-          }
+          } catch (_) {}
         } else if (isMifareUltralight(selectedType!)) {
           Uint8List version =
               await appState.communicator!.mf0EmulatorGetVersionData();
-          ultralightVersionController.text = bytesToHexSpace(version);
+          _fill(ultralightVersionController, bytesToHexSpace(version));
 
           Uint8List signature =
               await appState.communicator!.mf0EmulatorGetSignatureData();
-          ultralightSignatureController.text = bytesToHexSpace(signature);
+          _fill(ultralightSignatureController, bytesToHexSpace(signature));
 
           if (mfUltralightHasCounters(selectedType!)) {
-            ultralightCounterControllers.clear();
             int counterCount = mfUltralightGetCounterCount(selectedType!);
 
-            for (int i = 0; i < counterCount; i++) {
-              TextEditingController controller = TextEditingController();
+            for (int i = ultralightCounterControllers.length;
+                i < counterCount;
+                i++) {
               var counterData =
                   await appState.communicator!.mf0EmulatorGetCounterData(i);
-              controller.text = counterData.$1.toString();
-              ultralightCounterControllers.add(controller);
+              if (!mounted) {
+                return;
+              }
+              ultralightCounterControllers
+                  .add(TextEditingController(text: counterData.$1.toString()));
             }
           }
 
@@ -182,23 +255,24 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                 await appState.communicator!.mf0NtagGetDetectionCount();
           }
         }
-      } catch (_) {}
+      } on RangeError catch (_) {}
     }
 
-    setState(() {
-      previousTagType = selectedType!;
-    });
+    previousTagType = selectedType!;
   }
 
-  Future<void> save() async {
+  /// Writes everything to the slot. Returns false if only the name wasn't
+  /// accepted.
+  Future<bool> save(String name) async {
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);
 
     await appState.communicator!.activateSlot(widget.slot);
-    if (widget.slotType != selectedType) {
+    if (_slotType != selectedType || _typeChangeUnfinished) {
+      _typeChangeUnfinished = true;
       await appState.communicator!.setSlotType(widget.slot, selectedType!);
-      bool oldIsClassic = isMifareClassic(widget.slotType);
+      bool oldIsClassic = isMifareClassic(_slotType);
       bool newIsClassic = isMifareClassic(selectedType!);
-      bool oldIsUltralight = isMifareUltralight(widget.slotType);
+      bool oldIsUltralight = isMifareUltralight(_slotType);
       bool newIsUltralight = isMifareUltralight(selectedType!);
 
       if (!((oldIsClassic && newIsClassic) ||
@@ -206,31 +280,31 @@ class SlotEditMenuState extends State<SlotEditMenu> {
         await appState.communicator!
             .setDefaultDataToSlot(widget.slot, selectedType!);
       }
+      _slotType = selectedType!;
+      _typeChangeUnfinished = false;
     }
 
     if (isEM410X(selectedType!)) {
       await appState.communicator!
           .setEM410XEmulatorID(hexToBytes(uidController.text));
     } else if (selectedType! == TagType.hidProx) {
-      try {
-        int hidType = int.parse(hidTypeController.text);
-        int facilityCode = int.parse(facilityCodeController.text);
-        int issueLevel = int.parse(issueLevelController.text);
-        int oem = int.parse(oemController.text);
+      int hidType = int.tryParse(hidTypeController.text) ?? 1;
+      int facilityCode = int.parse(facilityCodeController.text);
+      int issueLevel = int.parse(issueLevelController.text);
+      int oem = int.parse(oemController.text);
 
-        Uint8List uid = hexToBytes(uidController.text.replaceAll(' ', ''));
+      Uint8List uid = hexToBytes(uidController.text.replaceAll(' ', ''));
 
-        HIDCard hidCard = HIDCard(
-          hidType: hidType,
-          facilityCode: facilityCode,
-          uid: uid,
-          issueLevel: issueLevel,
-          oem: oem,
-        );
+      HIDCard hidCard = HIDCard(
+        hidType: hidType,
+        facilityCode: facilityCode,
+        uid: uid,
+        issueLevel: issueLevel,
+        oem: oem,
+      );
 
-        await appState.communicator!
-            .setHIDProxEmulatorID(hexToBytes(hidCard.toString()));
-      } catch (_) {}
+      await appState.communicator!
+          .setHIDProxEmulatorID(hexToBytes(hidCard.toString()));
     } else if (selectedType! == TagType.viking) {
       await appState.communicator!.setVikingEmulatorID(
           hexToBytes(uidController.text.replaceAll(' ', '')));
@@ -265,9 +339,8 @@ class SlotEditMenuState extends State<SlotEditMenu> {
             hexToBytes(ultralightSignatureController.text));
 
         if (mfUltralightHasCounters(selectedType!)) {
-          for (int i = 0; i < ultralightCounterControllers.length; i++) {
-            int counterValue =
-                int.tryParse(ultralightCounterControllers[i].text) ?? 0;
+          for (final (i, controller) in shownCounters.indexed) {
+            int counterValue = int.tryParse(controller.text) ?? 0;
             await appState.communicator!
                 .mf0EmulatorSetCounterData(i, counterValue, true);
           }
@@ -275,12 +348,69 @@ class SlotEditMenuState extends State<SlotEditMenu> {
       }
     }
 
-    await appState.communicator!
-        .setSlotTagName(widget.slot, nameController.text, widget.frequency);
+    // The rest is worth keeping if the name is refused, so save it either way
+    bool nameStored = await appState.communicator!
+        .setSlotTagName(widget.slot, name, widget.frequency);
     await appState.communicator!.saveSlotData();
-
-    widget.update(nameController.text, widget.frequency, selectedType);
+    return nameStored;
   }
+
+  /// Saves and closes the dialog, or shows why saving failed.
+  Future<void> saveAndClose() async {
+    var localizations = AppLocalizations.of(context)!;
+    var scaffoldMessenger = ScaffoldMessenger.of(context);
+    String name = nameController.text;
+    String? error;
+
+    setState(() => _busy = true);
+    try {
+      if (!await save(name)) {
+        error = localizations.slot_name_rejected;
+      }
+    } catch (e) {
+      error = "${localizations.error}: $e";
+    }
+
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _error = error;
+      });
+    } else if (error != null) {
+      scaffoldMessenger.showSnackBar(SnackBar(content: Text(error)));
+    }
+
+    // The type may have changed even if something after it failed
+    if (error == null || _slotType != widget.slotType) {
+      widget.update(
+          error == null ? name : widget.name, widget.frequency, _slotType);
+    }
+
+    if (error == null && mounted) {
+      Navigator.pop(context);
+    }
+  }
+
+  /// Changes an emulator setting, which applies right away. Returns whether it
+  /// worked, for the toggle to go back otherwise.
+  Future<bool> changeSetting(Future<void> Function() change) async {
+    var localizations = AppLocalizations.of(context)!;
+    String? error;
+    try {
+      await change();
+    } catch (e) {
+      error = "${localizations.error}: $e";
+    }
+    if (mounted) {
+      setState(() => _error = error);
+    }
+    return error == null;
+  }
+
+  /// The controllers also hold counters typed for a type with more of them.
+  Iterable<TextEditingController> get shownCounters =>
+      ultralightCounterControllers
+          .take(mfUltralightGetCounterCount(selectedType!));
 
   @override
   Widget build(BuildContext context) {
@@ -288,7 +418,19 @@ class SlotEditMenuState extends State<SlotEditMenu> {
     var appState = context.watch<ChameleonGUIState>();
 
     return AlertDialog(
-      title: Text(localizations.edit_slot_data),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(localizations.edit_slot_data),
+          // Up here it's visible wherever the content is scrolled to
+          if (_error != null)
+            Text(_error!,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: Theme.of(context).colorScheme.error)),
+        ],
+      ),
       content: SingleChildScrollView(
         child: Form(
           key: _formKey,
@@ -313,26 +455,30 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                     ),
                   );
                 }).toList(),
-                onChanged: (TagType? newValue) {
-                  if (newValue! != TagType.unknown) {
-                    setState(() {
-                      selectedType = newValue;
-                    });
-                  }
-                },
+                onChanged: _busy
+                    ? null
+                    : (TagType? newValue) {
+                        if (newValue! != TagType.unknown) {
+                          setState(() {
+                            selectedType = newValue;
+                            loadInfo();
+                          });
+                        }
+                      },
               ),
               FutureBuilder(
-                  future: updateInfo(),
+                  future: _info,
                   builder: (BuildContext context, AsyncSnapshot snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting &&
-                        !(previousTagType == selectedType ||
-                            isMifareClassic(previousTagType) &&
-                                isMifareClassic(selectedType!))) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
                       return const Column(
                           children: [CircularProgressIndicator()]);
                     } else if (snapshot.hasError) {
-                      appState.connector!.performDisconnect();
-                      return ErrorPage(errorMessage: snapshot.error.toString());
+                      return Column(children: [
+                        ErrorPage(errorMessage: snapshot.error.toString()),
+                        TextButton(
+                            onPressed: () => setState(loadInfo),
+                            child: Text(localizations.retry)),
+                      ]);
                     } else {
                       return Visibility(
                           visible: selectedType != TagType.unknown,
@@ -441,13 +587,8 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                         if (mfUltralightHasCounters(
                                             selectedType!)) ...[
                                           const SizedBox(height: 20),
-                                          ...ultralightCounterControllers
-                                              .asMap()
-                                              .entries
-                                              .map((entry) {
-                                            int index = entry.key;
-                                            TextEditingController controller =
-                                                entry.value;
+                                          ...shownCounters.indexed.map((entry) {
+                                            final (index, controller) = entry;
                                             return Padding(
                                               padding: const EdgeInsets.only(
                                                   bottom: 10),
@@ -493,12 +634,11 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                                   emulatorSettings!.isGen1a
                                                       ? 0
                                                       : 1,
-                                              onChange: (int index) async {
-                                                await appState.communicator!
-                                                    .setMf1Gen1aMode(index == 0
-                                                        ? true
-                                                        : false);
-                                              }),
+                                              onChange: (int index) =>
+                                                  changeSetting(() => appState
+                                                      .communicator!
+                                                      .setMf1Gen1aMode(
+                                                          index == 0))),
                                           const SizedBox(height: 8),
                                           Text(localizations.mode_gen2),
                                           const SizedBox(height: 8),
@@ -511,12 +651,11 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                                   emulatorSettings!.isGen2
                                                       ? 0
                                                       : 1,
-                                              onChange: (int index) async {
-                                                await appState.communicator!
-                                                    .setMf1Gen2Mode(index == 0
-                                                        ? true
-                                                        : false);
-                                              }),
+                                              onChange: (int index) =>
+                                                  changeSetting(() => appState
+                                                      .communicator!
+                                                      .setMf1Gen2Mode(
+                                                          index == 0))),
                                           if (mf1PrngType != null) ...[
                                             const SizedBox(height: 8),
                                             Text(localizations.prng_type),
@@ -529,15 +668,12 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                                     .toList(),
                                                 selectedValue:
                                                     mf1PrngType!.value,
-                                                onChange: (int index) async {
-                                                  Mf1PrngType nextType =
-                                                      Mf1PrngType.values[index];
-                                                  setState(() {
-                                                    mf1PrngType = nextType;
-                                                  });
-                                                  await appState.communicator!
-                                                      .setMf1PrngType(nextType);
-                                                }),
+                                                onChange: (int index) =>
+                                                    changeSetting(() => appState
+                                                        .communicator!
+                                                        .setMf1PrngType(
+                                                            Mf1PrngType.values[
+                                                                index]))),
                                           ],
                                           const SizedBox(height: 8),
                                           Text(localizations.use_from_block),
@@ -551,13 +687,11 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                                   emulatorSettings!.isAntiColl
                                                       ? 0
                                                       : 1,
-                                              onChange: (int index) async {
-                                                await appState.communicator!
-                                                    .setMf1UseFirstBlockColl(
-                                                        index == 0
-                                                            ? true
-                                                            : false);
-                                              }),
+                                              onChange: (int index) =>
+                                                  changeSetting(() => appState
+                                                      .communicator!
+                                                      .setMf1UseFirstBlockColl(
+                                                          index == 0))),
                                           const SizedBox(height: 8),
                                           Text(localizations
                                               .collect_nonces('Mfkey32')),
@@ -571,13 +705,11 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                                       .isDetectionEnabled
                                                   ? 0
                                                   : 1,
-                                              onChange: (int index) async {
-                                                await appState.communicator!
-                                                    .setMf1DetectionStatus(
-                                                        index == 0
-                                                            ? true
-                                                            : false);
-                                              }),
+                                              onChange: (int index) =>
+                                                  changeSetting(() => appState
+                                                      .communicator!
+                                                      .setMf1DetectionStatus(
+                                                          index == 0))),
                                           ...(emulatorSettings!
                                                   .isDetectionEnabled)
                                               ? [
@@ -647,29 +779,12 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                               ],
                                               selectedValue: emulatorSettings!
                                                   .writeMode.value,
-                                              onChange: (int index) async {
-                                                if (index == 0) {
-                                                  await appState.communicator!
+                                              onChange: (int index) =>
+                                                  changeSetting(() => appState
+                                                      .communicator!
                                                       .setMf1WriteMode(
                                                           MifareWriteMode
-                                                              .normal);
-                                                } else if (index == 1) {
-                                                  await appState.communicator!
-                                                      .setMf1WriteMode(
-                                                          MifareWriteMode
-                                                              .denied);
-                                                } else if (index == 2) {
-                                                  await appState.communicator!
-                                                      .setMf1WriteMode(
-                                                          MifareWriteMode
-                                                              .deceive);
-                                                } else if (index == 3) {
-                                                  await appState.communicator!
-                                                      .setMf1WriteMode(
-                                                          MifareWriteMode
-                                                              .shadow);
-                                                }
-                                              }),
+                                                              .values[index]))),
                                         ]),
                                       if (isMifareUltralight(selectedType!) &&
                                           emulatorSettings != null)
@@ -693,12 +808,11 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                                   emulatorSettings!.isGen2
                                                       ? 0
                                                       : 1,
-                                              onChange: (int index) async {
-                                                await appState.communicator!
-                                                    .mf0SetMagicMode(index == 0
-                                                        ? true
-                                                        : false);
-                                              }),
+                                              onChange: (int index) =>
+                                                  changeSetting(() => appState
+                                                      .communicator!
+                                                      .mf0SetMagicMode(
+                                                          index == 0))),
                                           if (selectedType !=
                                               TagType.ultralightC) ...[
                                             const SizedBox(height: 8),
@@ -714,13 +828,11 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                                         .isDetectionEnabled
                                                     ? 0
                                                     : 1,
-                                                onChange: (int index) async {
-                                                  await appState.communicator!
-                                                      .mf0NtagSetDetectionEnable(
-                                                          index == 0
-                                                              ? true
-                                                              : false);
-                                                }),
+                                                onChange: (int index) =>
+                                                    changeSetting(() => appState
+                                                        .communicator!
+                                                        .mf0NtagSetDetectionEnable(
+                                                            index == 0))),
                                             ...(emulatorSettings!
                                                     .isDetectionEnabled)
                                                 ? [
@@ -832,29 +944,12 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                               ],
                                               selectedValue: emulatorSettings!
                                                   .writeMode.value,
-                                              onChange: (int index) async {
-                                                if (index == 0) {
-                                                  await appState.communicator!
+                                              onChange: (int index) =>
+                                                  changeSetting(() => appState
+                                                      .communicator!
                                                       .mf0NtagSetWriteMode(
                                                           MifareWriteMode
-                                                              .normal);
-                                                } else if (index == 1) {
-                                                  await appState.communicator!
-                                                      .mf0NtagSetWriteMode(
-                                                          MifareWriteMode
-                                                              .denied);
-                                                } else if (index == 2) {
-                                                  await appState.communicator!
-                                                      .mf0NtagSetWriteMode(
-                                                          MifareWriteMode
-                                                              .deceive);
-                                                } else if (index == 3) {
-                                                  await appState.communicator!
-                                                      .mf0NtagSetWriteMode(
-                                                          MifareWriteMode
-                                                              .shadow);
-                                                }
-                                              }),
+                                                              .values[index]))),
                                         ]),
                                     ],
                                   )),
@@ -938,17 +1033,14 @@ class SlotEditMenuState extends State<SlotEditMenu> {
           child: Text(localizations.cancel),
         ),
         TextButton(
-          onPressed: () async {
-            if (!_formKey.currentState!.validate()) {
-              return;
-            }
-
-            await save();
-
-            if (context.mounted) {
-              Navigator.pop(context);
-            }
-          },
+          // Without its values loaded, the slot would be saved with empty ones
+          onPressed: _busy || previousTagType != selectedType
+              ? null
+              : () async {
+                  if (_formKey.currentState!.validate()) {
+                    await saveAndClose();
+                  }
+                },
           child: Text(localizations.save),
         ),
       ],

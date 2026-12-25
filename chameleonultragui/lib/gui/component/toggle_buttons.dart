@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 class ToggleButtonsWrapper extends StatefulWidget {
   final List<String> items;
   final int selectedValue;
+
+  /// Called with the tapped index. If it returns false, the change failed and
+  /// the previous item gets selected again.
   final dynamic onChange;
 
   const ToggleButtonsWrapper(
@@ -30,6 +33,14 @@ class ToggleButtonsState extends State<ToggleButtonsWrapper> {
     }
   }
 
+  void select(int index) {
+    setState(() {
+      for (int i = 0; i < values.length; i++) {
+        values[i] = i == index;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return FittedBox(
@@ -38,12 +49,11 @@ class ToggleButtonsState extends State<ToggleButtonsWrapper> {
         child: ToggleButtons(
           direction: Axis.horizontal,
           onPressed: (int index) async {
-            setState(() {
-              for (int i = 0; i < values.length; i++) {
-                values[i] = i == index;
-              }
-            });
-            await widget.onChange(index);
+            int previous = values.indexOf(true);
+            select(index);
+            if (await widget.onChange(index) == false && mounted) {
+              select(previous);
+            }
           },
           borderRadius: const BorderRadius.all(Radius.circular(32)),
           constraints: const BoxConstraints(

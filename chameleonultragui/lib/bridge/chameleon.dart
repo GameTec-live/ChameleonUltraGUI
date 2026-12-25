@@ -813,7 +813,9 @@ class ChameleonCommunicator {
         data: Uint8List.fromList([...uid, ...keys]));
   }
 
-  Future<void> setSlotTagName(
+  /// Returns whether the firmware stored the name. A refused name is no
+  /// exception, as it must not stop callers from saving what they wrote before.
+  Future<bool> setSlotTagName(
       int index, String name, TagFrequency frequency) async {
     // The firmware rejects nicknames over 32 bytes and keeps the old one, so
     // cut longer names without splitting a UTF-8 character.
@@ -825,8 +827,9 @@ class ChameleonCommunicator {
       }
       bytes = bytes.sublist(0, end);
     }
-    await sendCmd(ChameleonCommand.setSlotTagNick,
+    var resp = await sendCmd(ChameleonCommand.setSlotTagNick,
         data: Uint8List.fromList([index, frequency.value, ...bytes]));
+    return resp!.status == 0x68;
   }
 
   Future<String> getSlotTagName(int index, TagFrequency frequency) async {
