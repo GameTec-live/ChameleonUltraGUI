@@ -87,12 +87,18 @@ Future<void> flashFirmware(ChameleonGUIState appState,
     FirmwareBuild? build,
     bool enterDFU = true}) async {
   Uint8List applicationDat, applicationBin;
+  final connectedDevice = appState.connector!.device;
 
   Uint8List content = (build != null)
       ? await downloadFirmwareBuild(build)
       : await fetchFirmware(
           (device != null) ? device : appState.connector!.device,
           appState.sharedPreferencesProvider.getFirmwareRepository());
+
+  // The download takes a while, and the firmware only fits the model it was fetched for
+  if (enterDFU && appState.connector!.device != connectedDevice) {
+    throw ("The connected Chameleon changed during the download");
+  }
 
   (applicationDat, applicationBin) = await unpackFirmware(content);
 
