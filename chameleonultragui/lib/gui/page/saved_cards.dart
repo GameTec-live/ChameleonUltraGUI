@@ -1737,11 +1737,9 @@ class SavedCardsPageState extends State<SavedCardsPage> {
 class DictMergeDelegate extends SearchDelegate<String> {
   final List<Dictionary> dicts;
   final Dictionary mergeDict;
-  List<bool> selectedDicts = [];
+  final Set<String> selectedIds = {};
 
-  DictMergeDelegate(this.dicts, this.mergeDict) {
-    selectedDicts = List.filled(dicts.length, false);
-  }
+  DictMergeDelegate(this.dicts, this.mergeDict);
 
   @override
   List<Widget> buildActions(BuildContext context) {
@@ -1759,30 +1757,17 @@ class DictMergeDelegate extends SearchDelegate<String> {
         tooltip: AppLocalizations.of(context)!.merge_dictionaries,
         icon: const Icon(Icons.merge),
         onPressed: () {
-          List<Dictionary> selectedForMerge = [];
-          List<Dictionary> output = dicts;
+          // `dicts` is sorted for display, so save a fresh list to keep the
+          // stored order
+          final output = appState.sharedPreferencesProvider.getDictionaries();
+          final selectedKeys = [
+            for (final dict in output)
+              if (selectedIds.contains(dict.id)) ...dict.keys
+          ];
 
-          // Get selected dicts
-          for (var i = 0; i < selectedDicts.length; i++) {
-            if (selectedDicts[i]) {
-              selectedForMerge.add(dicts[i]);
-            }
-          }
-
-          // Merge
-          for (var dict in selectedForMerge) {
-            mergeDict.keys = mergeDict.keys + dict.keys;
-          }
-
-          // Deduplicate
-          mergeDict.keys = <int, Uint8List>{
-            for (var key in mergeDict.keys) Object.hashAll(key): key
-          }.values.toList();
-
-          // Replace
-          for (var i = 0; i < output.length; i++) {
-            if (output[i].id == mergeDict.id) {
-              output[i] = mergeDict;
+          for (final dict in output) {
+            if (dict.id == mergeDict.id) {
+              dict.keys = deduplicateKeys([...dict.keys, ...selectedKeys]);
             }
           }
 
@@ -1807,56 +1792,39 @@ class DictMergeDelegate extends SearchDelegate<String> {
   }
 
   @override
-  Widget buildResults(BuildContext context) {
-    final results = dicts
-        .where((dict) => dict.name.toLowerCase().contains(query.toLowerCase()));
-    var localizations = AppLocalizations.of(context)!;
-
-    return ListView.builder(
-      itemCount: results.length,
-      itemBuilder: (BuildContext context, int index) {
-        final dict = results.elementAt(index);
-        if (dict.id == mergeDict.id) {
-          return Container();
-        }
-        return CheckboxListTile(
-          value: selectedDicts[index],
-          title: Text(dict.name),
-          secondary: Icon(Icons.key, color: dict.color),
-          subtitle: Text(
-              "${dict.keys.length.toString()} ${localizations.total_keys.toLowerCase()}"),
-          onChanged: (value) {},
-        );
-      },
-    );
-  }
+  Widget buildResults(BuildContext context) => _buildList(context);
 
   @override
-  Widget buildSuggestions(BuildContext context) {
+  Widget buildSuggestions(BuildContext context) => _buildList(context);
+
+  /// Lists the dictionaries that can be merged into [mergeDict]. A dictionary
+  /// holds keys of a single length, so other lengths are left out.
+  Widget _buildList(BuildContext context) {
     final results = dicts
-        .where((dict) => dict.name.toLowerCase().contains(query.toLowerCase()));
+        .where((dict) =>
+            dict.id != mergeDict.id &&
+            dict.keyLength == mergeDict.keyLength &&
+            dict.name.toLowerCase().contains(query.toLowerCase()))
+        .toList();
     var localizations = AppLocalizations.of(context)!;
 
-    return ListView.builder(
-      itemCount: results.length,
-      itemBuilder: (BuildContext context, int index) {
-        final dict = results.elementAt(index);
-        var appState = context.read<ChameleonGUIState>();
-        if (dict.id == mergeDict.id) {
-          return Container();
-        }
-        return CheckboxListTile(
-          value: selectedDicts[index],
-          title: Text(dict.name),
-          secondary: Icon(Icons.key, color: dict.color),
-          subtitle: Text(
-              "${dict.keys.length.toString()} ${localizations.total_keys.toLowerCase()}"),
-          onChanged: (value) {
-            selectedDicts[index] = value!;
-            appState.changesMade();
-          },
-        );
-      },
+    return StatefulBuilder(
+      builder: (context, setState) => ListView.builder(
+        itemCount: results.length,
+        itemBuilder: (BuildContext context, int index) {
+          final dict = results[index];
+          return CheckboxListTile(
+            value: selectedIds.contains(dict.id),
+            title: Text(dict.name),
+            secondary: Icon(Icons.key, color: dict.color),
+            subtitle: Text(
+                "${dict.keys.length.toString()} ${localizations.total_keys.toLowerCase()}"),
+            onChanged: (value) => setState(() => value!
+                ? selectedIds.add(dict.id)
+                : selectedIds.remove(dict.id)),
+          );
+        },
+      ),
     );
   }
 }

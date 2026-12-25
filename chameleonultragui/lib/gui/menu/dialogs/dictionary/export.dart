@@ -23,13 +23,6 @@ class DictionaryExportMenu extends StatefulWidget {
 }
 
 class DictionaryExportMenuState extends State<DictionaryExportMenu> {
-  List<Uint8List> deduplicateKeys(List<Uint8List> keys) {
-    return <int, Uint8List>{
-      for (var key in keys.where((key) => key.isNotEmpty).toList())
-        Object.hashAll(key): key
-    }.values.toList();
-  }
-
   String convertKeysToDictionaryFile(List<Uint8List> keys) {
     List<Uint8List> deduplicatedKeys = deduplicateKeys(keys);
     String fileContents = "";
@@ -199,41 +192,39 @@ class DictSearchDelegate extends SearchDelegate<String> {
   }
 
   @override
-  Widget buildResults(BuildContext context) {
-    final results = dicts
-        .where((dict) => dict.name.toLowerCase().contains(query.toLowerCase()));
-
-    return ListView.builder(
-      itemCount: results.length,
-      itemBuilder: (BuildContext context, int index) {
-        final dict = results.elementAt(index);
-        return ListTile(
-          leading: Icon(Icons.key, color: dict.color),
-          title: Text(dict.name),
-          subtitle: Text("${dict.keys.length.toString()} keys"),
-          onTap: () async {},
-        );
-      },
-    );
-  }
+  Widget buildResults(BuildContext context) => _buildList(context);
 
   @override
-  Widget buildSuggestions(BuildContext context) {
+  Widget buildSuggestions(BuildContext context) => _buildList(context);
+
+  /// Lists the dictionaries that [keys] can be added to. A dictionary holds
+  /// keys of a single length, so other lengths are left out.
+  Widget _buildList(BuildContext context) {
     final results = dicts
-        .where((dict) => dict.name.toLowerCase().contains(query.toLowerCase()));
+        .where((dict) =>
+            keys.every((key) => key.length * 2 == dict.keyLength) &&
+            dict.name.toLowerCase().contains(query.toLowerCase()))
+        .toList();
 
     var appState = context.read<ChameleonGUIState>();
     return ListView.builder(
       itemCount: results.length,
       itemBuilder: (BuildContext context, int index) {
-        final dict = results.elementAt(index);
+        final dict = results[index];
         return ListTile(
           leading: Icon(Icons.key, color: dict.color),
           title: Text(dict.name),
           subtitle: Text("${dict.keys.length.toString()} keys"),
           onTap: () async {
-            dict.keys.addAll(keys);
-            appState.sharedPreferencesProvider.setDictionaries(dicts);
+            // `dicts` is sorted for display, so save a fresh list to keep the
+            // stored order
+            final output = appState.sharedPreferencesProvider.getDictionaries();
+            for (final saved in output) {
+              if (saved.id == dict.id) {
+                saved.keys = deduplicateKeys([...saved.keys, ...keys]);
+              }
+            }
+            appState.sharedPreferencesProvider.setDictionaries(output);
             appState.changesMade();
             Navigator.pop(context);
           },

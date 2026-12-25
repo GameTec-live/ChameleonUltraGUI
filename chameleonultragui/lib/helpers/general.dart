@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -9,6 +10,7 @@ import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
 import 'package:chameleonultragui/main.dart';
 import 'package:chameleonultragui/sharedprefsprovider.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:logger/logger.dart';
 
@@ -23,6 +25,12 @@ Future<void> asyncSleep(int milliseconds) async {
 String bytesToHex(Uint8List bytes) {
   return bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join('');
 }
+
+/// Drops empty and repeated keys, comparing their bytes. Keeps the order.
+List<Uint8List> deduplicateKeys(Iterable<Uint8List> keys) =>
+    (LinkedHashSet<Uint8List>(equals: listEquals, hashCode: Object.hashAll)
+          ..addAll(keys.where((key) => key.isNotEmpty)))
+        .toList();
 
 String bytesToHexSpace(Uint8List bytes) {
   return bytes
