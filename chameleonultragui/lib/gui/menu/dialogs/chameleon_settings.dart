@@ -69,21 +69,10 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
     );
 
     scaffoldMessenger.showSnackBar(snackBar);
-    try {
-      await flashFirmware(appState,
-          scaffoldMessenger: scaffoldMessenger, build: firmware);
-    } catch (e) {
-      scaffoldMessenger.hideCurrentSnackBar();
-      snackBar = SnackBar(
-        content: Text('${localizations.update_error}: ${e.toString()}'),
-        action: SnackBarAction(
-          label: localizations.close,
-          onPressed: () {},
-        ),
-      );
-
-      scaffoldMessenger.showSnackBar(snackBar);
-    }
+    await showFlashErrors(
+        scaffoldMessenger,
+        () => flashFirmware(appState,
+            scaffoldMessenger: scaffoldMessenger, build: firmware));
   }
 
   @override
@@ -236,21 +225,10 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
                         child: ElevatedButton(
                             onPressed: () async {
                               Navigator.pop(buildContext);
-                              try {
-                                await flashFirmwareZip(appState,
-                                    scaffoldMessenger: scaffoldMessenger);
-                              } catch (e) {
-                                scaffoldMessenger.hideCurrentSnackBar();
-                                var snackBar = SnackBar(
-                                  content: Text(
-                                      '${localizations.update_error}: ${e.toString()}'),
-                                  action: SnackBarAction(
-                                    label: localizations.close,
-                                    onPressed: () {},
-                                  ),
-                                );
-                                scaffoldMessenger.showSnackBar(snackBar);
-                              }
+                              await showFlashErrors(
+                                  scaffoldMessenger,
+                                  () => flashFirmwareZip(appState,
+                                      scaffoldMessenger: scaffoldMessenger));
                             },
                             child: Row(
                               children: [

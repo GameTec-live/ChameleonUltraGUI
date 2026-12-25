@@ -319,11 +319,14 @@ class _ConnectPageState extends State<ConnectPage> {
                 ),
               );
 
-              await flashFirmware(
-                appState,
-                scaffoldMessenger: scaffoldMessenger,
-                device: chameleonDevice.device,
-                enterDFU: false,
+              await showFlashErrors(
+                scaffoldMessenger,
+                () => flashFirmware(
+                  appState,
+                  scaffoldMessenger: scaffoldMessenger,
+                  device: chameleonDevice.device,
+                  enterDFU: false,
+                ),
               );
 
               appState.changesMade();

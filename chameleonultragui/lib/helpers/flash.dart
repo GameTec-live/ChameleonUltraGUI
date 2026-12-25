@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
@@ -9,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:chameleonultragui/connector/serial_abstract.dart';
 import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/bridge/dfu.dart';
+import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/main.dart';
 import 'package:chameleonultragui/protobuf/dfu-cc.pb.dart';
@@ -129,6 +131,59 @@ Future<void> flashFirmwareZip(ChameleonGUIState appState,
   }
 }
 
+/// Runs [flash] and shows its error, if any, in place of the current snackbar.
+/// Wrap [flashFirmware] and [flashFirmwareZip] in this when calling them from
+/// the UI.
+Future<void> showFlashErrors(ScaffoldMessengerState scaffoldMessenger,
+    Future<void> Function() flash) async {
+  try {
+    await flash();
+  } catch (e) {
+    if (!scaffoldMessenger.mounted) {
+      rethrow;
+    }
+
+    final localizations = AppLocalizations.of(scaffoldMessenger.context)!;
+    scaffoldMessenger.hideCurrentSnackBar();
+    scaffoldMessenger.showSnackBar(SnackBar(
+      content: Text('${localizations.update_error}: $e'),
+      action: SnackBarAction(
+        label: localizations.close,
+        onPressed: () {},
+      ),
+    ));
+  }
+}
+
+const dfuTimeout = Duration(seconds: 30);
+
+/// Counts [flashFile] calls, so an outdated one can't disconnect its retry.
+int _flashAttempt = 0;
+
+/// Polls until at least one Chameleon shows up in DFU mode, throws after
+/// [dfuTimeout].
+Future<List<Chameleon>> waitForDFU(AbstractSerial connector) async {
+  var expired = false;
+  final timer = Timer(dfuTimeout, () => expired = true);
+
+  try {
+    while (!expired) {
+      await asyncSleep(250);
+      final chameleons = await connector.availableChameleons(true);
+      if (chameleons.isNotEmpty) {
+        return chameleons;
+      }
+    }
+  } finally {
+    timer.cancel();
+  }
+
+  throw ("Chameleon did not appear in DFU mode. Reconnect it and try again");
+}
+
+/// Reboots the Chameleon into DFU mode (unless [enterDFU] is false) and flashes
+/// it. On any failure after that point the app is disconnected before the error
+/// is rethrown, unless a newer call has taken over the connection.
 Future<void> flashFile(
     ChameleonCommunicator? connection,
     ChameleonGUIState appState,
@@ -148,65 +203,72 @@ Future<void> flashFile(
     appState.easterEgg = true;
   }
 
-  if (enterDFU) {
-    await connection?.enterDFUMode();
-    await appState.connector?.performDisconnect();
-  }
-
-  if (appState.connector!.isOpen) {
-    await appState.connector!.performDisconnect();
-  }
-
-  if (Platform.isAndroid) {
-    // BLE appears bit earlier than USB
-    await asyncSleep(1000);
-  }
-
-  List<Chameleon> chameleons = [];
-
-  while (chameleons.isEmpty) {
-    await asyncSleep(250);
-    chameleons = await appState.connector!.availableChameleons(true);
-  }
-
-  var toFlash = chameleons[0];
-  Map<ConnectionType, bool> connections = {
-    ConnectionType.ble: false,
-    ConnectionType.usb: false
-  };
-
-  for (var chameleon in chameleons) {
-    if (connections[chameleon.type]!) {
-      throw ("More than one Chameleon in DFU. Please connect only one at a time");
+  final attempt = ++_flashAttempt;
+  try {
+    if (enterDFU) {
+      await connection?.enterDFUMode();
+      await appState.connector?.performDisconnect();
     }
 
-    connections[chameleon.type] = true;
-  }
+    if (appState.connector!.isOpen) {
+      await appState.connector!.performDisconnect();
+    }
 
-  if (toFlash.type == ConnectionType.ble) {
+    if (Platform.isAndroid) {
+      // BLE appears bit earlier than USB
+      await asyncSleep(1000);
+    }
+
+    final chameleons = await waitForDFU(appState.connector!);
+
+    var toFlash = chameleons[0];
+    Map<ConnectionType, bool> connections = {
+      ConnectionType.ble: false,
+      ConnectionType.usb: false
+    };
+
     for (var chameleon in chameleons) {
-      if (chameleon.type != ConnectionType.ble) {
-        toFlash = chameleon;
-        break;
+      if (connections[chameleon.type]!) {
+        throw ("More than one Chameleon in DFU. Please connect only one at a time");
+      }
+
+      connections[chameleon.type] = true;
+    }
+
+    if (toFlash.type == ConnectionType.ble) {
+      for (var chameleon in chameleons) {
+        if (chameleon.type != ConnectionType.ble) {
+          toFlash = chameleon;
+          break;
+        }
       }
     }
+
+    if (!await appState.connector!.connectSpecificDevice(toFlash.port)) {
+      throw ("Could not connect to Chameleon in DFU mode. Reconnect it and try again");
+    }
+
+    if (scaffoldMessenger != null) {
+      scaffoldMessenger.removeCurrentSnackBar();
+    }
+
+    var dfu = DFUCommunicator(appState.log!,
+        port: appState.connector, viaBLE: toFlash.type == ConnectionType.ble);
+    appState.changesMade();
+    await dfu.setPRN();
+    await dfu.getMTU();
+    await dfu.flashFirmware(0x01, applicationDat, callback);
+    await dfu.flashFirmware(0x02, applicationBin, callback);
+    appState.log!.i("Firmware flashed!");
+    appState.connector!.performDisconnect();
+    await asyncSleep(500); // allow exit DFU mode
+    appState.changesMade();
+  } catch (_) {
+    // Back to the connect page, so the user can retry. An unplugged device can
+    // fail much later, when the retry is already running.
+    if (attempt == _flashAttempt) {
+      await appState.disconnect();
+    }
+    rethrow;
   }
-
-  await appState.connector!.connectSpecificDevice(chameleons[0].port);
-
-  if (scaffoldMessenger != null) {
-    scaffoldMessenger.removeCurrentSnackBar();
-  }
-
-  var dfu = DFUCommunicator(appState.log!,
-      port: appState.connector, viaBLE: toFlash.type == ConnectionType.ble);
-  appState.changesMade();
-  await dfu.setPRN();
-  await dfu.getMTU();
-  await dfu.flashFirmware(0x01, applicationDat, callback);
-  await dfu.flashFirmware(0x02, applicationBin, callback);
-  appState.log!.i("Firmware flashed!");
-  appState.connector!.performDisconnect();
-  await asyncSleep(500); // allow exit DFU mode
-  appState.changesMade();
 }
