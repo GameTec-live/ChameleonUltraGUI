@@ -1,7 +1,7 @@
-import 'package:chameleonultragui/gui/component/error_page.dart';
 import 'package:chameleonultragui/gui/menu/tools/dictionary_download.dart';
 import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/helpers/t55xx/keys.dart';
+import 'package:chameleonultragui/helpers/t55xx/write/base.dart';
 import 'package:chameleonultragui/helpers/validators.dart';
 import 'package:chameleonultragui/main.dart';
 import 'package:chameleonultragui/sharedprefsprovider.dart';
@@ -22,9 +22,11 @@ class T55XXPasswordCleanerMenuState extends State<T55XXPasswordCleanerMenu> {
   String? selectedDictionaryId;
   final TextEditingController newKeyController = TextEditingController();
   bool isProcessing = false;
+
+  /// Set by the user while [isProcessing]; the run ends once the current password is done.
+  bool cancelRequested = false;
   int currentKeyIndex = 0;
   int totalKeys = 0;
-  String? foundPassword;
   String? currentKey;
 
   /// Whether the firmware leaves tags without a password unless asked; null until known.
@@ -58,6 +60,9 @@ class T55XXPasswordCleanerMenuState extends State<T55XXPasswordCleanerMenu> {
     super.dispose();
   }
 
+  /// Tries the dictionary's passwords one by one, writing a test ID with each and reading
+  /// it back. The firmware accepts several passwords per write, but doesn't say which one
+  /// worked, and a long list outlasts the command timeout.
   Future<void> _startPasswordReset() async {
     if (selectedDictionaryId == null) return;
 
@@ -68,115 +73,96 @@ class T55XXPasswordCleanerMenuState extends State<T55XXPasswordCleanerMenu> {
         dictionaries.where((d) => d.id == selectedDictionaryId).firstOrNull;
     if (selectedDictionary == null) return;
 
+    var localizations = AppLocalizations.of(context)!;
+    final communicator = appState.communicator;
+    final keys = selectedDictionary.keys;
+    final setPassword = passwordOptIn == true ? false : null;
+    final newKey = hexToBytes(
+        passwordOptIn == true ? t55xxNoPasswordKey : newKeyController.text);
+    const targetUID = "DE AD BE EF FF";
+
     setState(() {
       isProcessing = true;
+      cancelRequested = false;
       currentKeyIndex = 0;
-      totalKeys = selectedDictionary.keys.length;
-      foundPassword = null;
+      totalKeys = keys.length;
+      currentKey = null;
     });
 
-    var localizations = AppLocalizations.of(context)!;
-
     try {
-      String targetUID = "DE AD BE EF FF";
+      if (communicator == null) throw (localizations.device_disconnected);
+      if (!await communicator.isReaderDeviceMode()) {
+        await communicator.setReaderDeviceMode(true);
+        if (!await communicator.isReaderDeviceMode()) {
+          throw (localizations.reader_mode_unavailable);
+        }
+      }
+      // On such a tag the first password would look right even if the write failed.
+      if (await t55xxReadBack(communicator.readEM410X, targetUID)) {
+        throw (localizations.password_reset_test_id_present(targetUID));
+      }
 
-      for (int i = 0; i < selectedDictionary.keys.length; i++) {
-        if (!isProcessing) break;
+      for (final (i, key) in keys.indexed) {
+        if (!mounted) return;
+        if (cancelRequested) {
+          _showResult(localizations.t55xx_password_cleaner,
+              localizations.password_reset_cancelled(keys.length, i));
+          return;
+        }
 
         setState(() {
           currentKeyIndex = i + 1;
-          currentKey = bytesToHexSpace(selectedDictionary.keys[i]);
+          currentKey = bytesToHexSpace(key);
         });
 
-        try {
-          await appState.communicator!.writeEM410XtoT55XX(
-              hexToBytes(targetUID),
-              hexToBytes(passwordOptIn == true
-                  ? t55xxNoPasswordKey
-                  : newKeyController.text),
-              [selectedDictionary.keys[i]],
-              setPassword: passwordOptIn == true ? false : null);
+        // A device connected since then may have other firmware and another tag.
+        if (appState.communicator != communicator) {
+          throw (localizations.device_disconnected);
+        }
+        await communicator.writeEM410XtoT55XX(
+            hexToBytes(targetUID), newKey, [key],
+            setPassword: setPassword);
 
-          var newCard = await appState.communicator!.readEM410X();
-
-          if (newCard != null && newCard.toString() == targetUID) {
-            setState(() {
-              foundPassword = bytesToHexSpace(selectedDictionary.keys[i]);
-              isProcessing = false;
-            });
-
-            if (mounted) {
-              showSuccessDialog(localizations, foundPassword!);
-            }
-            return;
-          }
-        } catch (e) {
-          continue;
+        if ((await communicator.readEM410X()).toString() == targetUID) {
+          _showResult(localizations.password_found,
+              localizations.password_reset_success(bytesToHexSpace(key)));
+          return;
         }
       }
 
-      if (isProcessing) {
-        setState(() {
-          isProcessing = false;
-        });
-
-        if (mounted) {
-          showFailureDialog(localizations);
-        }
-      }
+      _showResult(localizations.password_reset_failed,
+          localizations.password_reset_no_match);
     } catch (e) {
-      setState(() {
-        isProcessing = false;
-      });
-
-      if (mounted) {
-        showErrorDialog(e.toString());
-      }
+      final error = appState.communicator == communicator
+          ? e.toString()
+          : localizations.device_disconnected;
+      _showResult(
+          localizations.password_reset_failed,
+          currentKeyIndex == 0
+              ? error
+              : localizations.password_reset_interrupted(
+                  error, currentKeyIndex, currentKey!, totalKeys));
+    } finally {
+      if (mounted) setState(() => isProcessing = false);
     }
   }
 
-  void showSuccessDialog(AppLocalizations localizations, String password) {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text(localizations.password_found),
-          content: Text(localizations.password_reset_success(password)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(localizations.ok),
-            ),
-          ],
-        );
-      },
-    );
-  }
+  void _cancel() => setState(() => cancelRequested = true);
 
-  void showFailureDialog(AppLocalizations localizations) {
-    showDialog(
+  void _showResult(String title, String message) {
+    if (!mounted) return;
+    showDialog<void>(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text(localizations.password_reset_failed),
-          content: Text(localizations.password_reset_no_match),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(localizations.ok),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void showErrorDialog(String error) {
-    showDialog(
-      context: context,
-      builder: (BuildContext context) {
-        return ErrorPage(errorMessage: error);
-      },
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(AppLocalizations.of(context)!.ok),
+          ),
+        ],
+      ),
     );
   }
 
@@ -188,7 +174,7 @@ class T55XXPasswordCleanerMenuState extends State<T55XXPasswordCleanerMenu> {
     List<Dictionary> dictionaries =
         appState.sharedPreferencesProvider.getDictionaries(keyLength: 8);
 
-    return AlertDialog(
+    final dialog = AlertDialog(
       title: Text(localizations.t55xx_password_cleaner),
       content: SingleChildScrollView(
         child: Column(
@@ -327,11 +313,7 @@ class T55XXPasswordCleanerMenuState extends State<T55XXPasswordCleanerMenu> {
       actions: [
         if (isProcessing) ...[
           TextButton(
-            onPressed: () {
-              setState(() {
-                isProcessing = false;
-              });
-            },
+            onPressed: cancelRequested ? null : _cancel,
             child: Text(localizations.cancel),
           ),
         ] else ...[
@@ -350,6 +332,15 @@ class T55XXPasswordCleanerMenuState extends State<T55XXPasswordCleanerMenu> {
           ),
         ],
       ],
+    );
+
+    // Closing mid-write would hide whether the tag was reset, so it cancels first.
+    return PopScope(
+      canPop: !isProcessing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _cancel();
+      },
+      child: dialog,
     );
   }
 }
