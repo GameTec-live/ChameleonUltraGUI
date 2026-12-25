@@ -190,7 +190,7 @@ one; older firmware always sets `newKey` as the password.
 
 ```lua
 local device, ui = chameleon.device, chameleon.ui
-local card = chameleon.cards.list()[1]
+local card = chameleon.cards.get(id) -- a saved EM410X, HID Prox or other LF card
 if device.isT55xxPasswordOptIn() then
   chameleon.cards.write(card, {setPassword = false})
 elseif ui.input("This firmware always sets a password. Use 20206666?", {type = "boolean"}) then

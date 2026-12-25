@@ -14,8 +14,8 @@ extension _DeviceMethods on PluginApi {
     write,
     List<Object?> a,
   ) async {
-    final options = a.length > 3 ? a[3] as Map : const {};
-    final setPassword = options['setPassword'] as bool?;
+    final options = a.elementAtOrNull(3) as Map?;
+    final setPassword = options?['setPassword'] as bool?;
     await write(
       PluginApi.bytes(a[0]),
       PluginApi.bytes(a[1]),
