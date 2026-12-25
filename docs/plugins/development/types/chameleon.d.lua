@@ -417,6 +417,13 @@ function chameleon.device.send14ARaw(bytes, options) end
 ---@return boolean
 function chameleon.device.connected() end
 
+chameleon.launch = {}
+
+---Text passed by a `chameleonultra://plugin/run?id=...&input=...` link,
+---or nil when the plugin was started from the Plugins page. Untrusted.
+---@return string?
+function chameleon.launch.input() end
+
 ---@return DeviceEnums
 function chameleon.device.enums() end
 

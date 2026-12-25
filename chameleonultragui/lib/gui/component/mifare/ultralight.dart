@@ -46,6 +46,18 @@ class CardReaderState extends State<MifareUltralightHelper> {
 
   bool get isUlc => widget.hfInfo.type == TagType.ultralightC;
 
+  /// Marks the device as busy during [read] so deep links do not start a
+  /// plugin. Stays set until a read that outlives this widget returns.
+  Future<void> trackRead(Future<void> Function() read) async {
+    final appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    appState.setDeviceTask(this, true);
+    try {
+      await read();
+    } finally {
+      appState.setDeviceTask(this, false);
+    }
+  }
+
   Future<void> readUlcCard({bool withKey = true}) async {
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);
     var localizations = AppLocalizations.of(context)!;
@@ -317,7 +329,7 @@ class CardReaderState extends State<MifareUltralightHelper> {
                 child: TextButton(
                   onPressed: () async {
                     if (formKey.currentState!.validate()) {
-                      await readUlcCard(withKey: true);
+                      await trackRead(() => readUlcCard(withKey: true));
                     }
                   },
                   child: Text(localizations.read_with_key),
@@ -325,7 +337,8 @@ class CardReaderState extends State<MifareUltralightHelper> {
               ),
               Expanded(
                 child: TextButton(
-                  onPressed: () async => {await readUlcCard(withKey: false)},
+                  onPressed: () =>
+                      trackRead(() => readUlcCard(withKey: false)),
                   child: Text(localizations.read_without_key),
                 ),
               ),
@@ -334,13 +347,15 @@ class CardReaderState extends State<MifareUltralightHelper> {
             Row(children: [
               Expanded(
                 child: TextButton(
-                  onPressed: () async => {await readCard(withPassword: true)},
+                  onPressed: () =>
+                      trackRead(() => readCard(withPassword: true)),
                   child: Text(localizations.read_with_key),
                 ),
               ),
               Expanded(
                 child: TextButton(
-                  onPressed: () async => {await readCard(withPassword: false)},
+                  onPressed: () =>
+                      trackRead(() => readCard(withPassword: false)),
                   child: Text(localizations.read_without_key),
                 ),
               ),
