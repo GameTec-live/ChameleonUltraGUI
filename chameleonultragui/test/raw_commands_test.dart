@@ -62,10 +62,10 @@ void main() {
       expect(response.data, [0xAB]);
       serial.fail = true;
       await expectLater(bridge.sendRawCmd(1000), throwsStateError);
-      expect(bridge.commandQueue, isEmpty);
+      expect(bridge.pendingCommands, isEmpty);
       serial.fail = false;
       await bridge.sendCmd(ChameleonCommand.getAppVersion);
-      expect(bridge.commandQueue, isEmpty);
+      expect(bridge.pendingCommands, isEmpty);
     },
   );
 
@@ -80,11 +80,10 @@ void main() {
       ),
       throwsA(isA<TimeoutException>()),
     );
-    expect(bridge.commandQueue, isEmpty);
+    expect(bridge.pendingCommands, isEmpty);
     await expectLater(bridge.sendRawCmd(1000), throwsStateError);
     expect(serial.frames, hasLength(1));
     await serial.reply(serial.frames.first);
-    expect(bridge.messageQueue, isEmpty);
     serial.delayReply = false;
     final response = await bridge.sendRawCmd(
       1000,

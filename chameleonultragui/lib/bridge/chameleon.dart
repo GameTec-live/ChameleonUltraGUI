@@ -8,6 +8,13 @@ import 'package:chameleonultragui/connector/serial_abstract.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
 import 'package:logger/logger.dart';
 
+/// `reply` completes with the matching frame, `released` once the next command
+/// with the same ID may be sent.
+typedef PendingCommand = ({
+  Completer<ChameleonMessage> reply,
+  Completer<void> released,
+});
+
 // Some ChatGPT magic
 // Nobody knows how it works
 
@@ -16,13 +23,10 @@ class ChameleonCommunicator {
   int dataFrameSof = 0x11;
   int dataMaxLength = 4096;
   AbstractSerial? _serialInstance;
-  List<int> dataBuffer = [];
-  int dataPosition = 0;
-  int dataCmd = 0;
-  int dataStatus = 0;
-  int dataLength = 0;
-  List<ChameleonMessage> messageQueue = [];
-  List<int> commandQueue = [];
+  // Received bytes that do not form a complete frame yet.
+  Uint8List _partialFrame = Uint8List(0);
+  // Commands in flight, by command ID.
+  final Map<int, PendingCommand> pendingCommands = {};
   // The protocol has no request IDs: consume a late reply before reusing its command.
   final Set<int> _timedOutCommands = {};
 
@@ -74,57 +78,72 @@ class ChameleonCommunicator {
     return frame;
   }
 
+  /// Extracts reply frames from received bytes. Chunks may split or join frames;
+  /// after corrupt data, parsing resumes at the next valid frame.
   Future<void> onSerialMessage(List<int> message) async {
-    log.t("Received: ${bytesToHex(Uint8List.fromList(message))}");
+    log.t(() => "Received: ${bytesToHex(Uint8List.fromList(message))}");
 
-    for (var byte in message) {
-      dataBuffer.add(byte);
-
-      if (dataPosition < 2) {
-        // start of frame
-        if (dataPosition == 0) {
-          if (dataBuffer[dataPosition] != dataFrameSof) {
-            throw ('Data frame no sof byte.');
-          }
-        } else {
-          if (dataBuffer[dataPosition] != lrcCalc(dataBuffer.sublist(0, 1))) {
-            throw ('Data frame sof lrc error.');
-          }
-        }
-      } else if (dataPosition == 8) {
-        // frame head lrc
-        if (dataBuffer[dataPosition] != lrcCalc(dataBuffer.sublist(0, 8))) {
-          throw ('Data frame head lrc error.');
-        }
-        // frame head complete, cache info
-        dataCmd = _toInt16BE(Uint8List.fromList(dataBuffer.sublist(2, 4)));
-        dataStatus = _toInt16BE(Uint8List.fromList(dataBuffer.sublist(4, 6)));
-        dataLength = _toInt16BE(Uint8List.fromList(dataBuffer.sublist(6, 8)));
-        if (dataLength > dataMaxLength) {
-          throw ('Data frame data length too than of max.');
-        }
-      } else if (dataPosition == (8 + dataLength + 1)) {
-        if (dataBuffer[dataPosition] ==
-            lrcCalc(dataBuffer.sublist(0, dataBuffer.length - 1))) {
-          var dataResponse = dataBuffer.sublist(9, 9 + dataLength);
-          var message = ChameleonMessage(
-              command: dataCmd,
-              status: dataStatus,
-              data: Uint8List.fromList(dataResponse));
-          log.d(
-              "Received message: command = ${message.command}, status = ${message.status}, data = ${bytesToHex(message.data)}");
-          dataPosition = 0;
-          dataBuffer = [];
-          if (!_timedOutCommands.remove(message.command)) {
-            messageQueue.add(message);
-          }
-          return;
-        } else {
-          throw ('Data frame finally lrc error.');
-        }
+    final bytes = (BytesBuilder(copy: false)
+          ..add(_partialFrame)
+          ..add(message))
+        .takeBytes();
+    var start = 0;
+    var skipped = 0;
+    while (start < bytes.length) {
+      final frame = Uint8List.sublistView(bytes, start);
+      final length = _frameLength(frame);
+      if (length == null) break;
+      if (length == 0) {
+        start++;
+        skipped++;
+        continue;
       }
+      _onFrame(frame, length);
+      start += length;
+    }
+    _partialFrame = bytes.sublist(start);
+    if (skipped > 0) {
+      log.w("Skipped $skipped unexpected bytes");
+    }
+  }
 
-      dataPosition += 1;
+  /// Length of the frame at the start of [bytes], 0 if there is no valid frame
+  /// or null if more bytes are needed to tell.
+  int? _frameLength(Uint8List bytes) {
+    bool lrcMatches(int position) =>
+        bytes[position] == lrcCalc(Uint8List.sublistView(bytes, 0, position));
+
+    if (bytes[0] != dataFrameSof) return 0;
+    if (bytes.length < 2) return null;
+    if (!lrcMatches(1)) return 0;
+    if (bytes.length < 9) return null;
+    if (!lrcMatches(8)) return 0;
+    final dataLength = ByteData.sublistView(bytes).getUint16(6);
+    if (dataLength > dataMaxLength) return 0;
+    final length = 9 + dataLength + 1;
+    if (bytes.length < length) return null;
+    return lrcMatches(length - 1) ? length : 0;
+  }
+
+  void _onFrame(Uint8List frame, int length) {
+    final header = ByteData.sublistView(frame);
+    final message = ChameleonMessage(
+        command: header.getUint16(2),
+        status: header.getUint16(4),
+        data: frame.sublist(9, length - 1));
+    log.d(() =>
+        "Received message: command = ${message.command}, status = ${message.status}, data = ${bytesToHex(message.data)}");
+    if (_timedOutCommands.remove(message.command)) return;
+    final reply = pendingCommands[message.command]?.reply;
+    if (reply != null && !reply.isCompleted) reply.complete(message);
+  }
+
+  /// Fails commands still waiting for a reply. Call when the device disconnects.
+  void failPendingCommands() {
+    for (final pending in pendingCommands.values) {
+      if (!pending.reply.isCompleted) {
+        pending.reply.completeError(StateError('Device disconnected'));
+      }
     }
   }
 
@@ -167,21 +186,24 @@ class ChameleonCommunicator {
       await serial.registerCallback(onSerialMessage);
       serial.isOpen = true;
     }
-    while (commandQueue.contains(command)) {
-      if (DateTime.now().difference(startTime) > timeout * 2) {
-        throw TimeoutException('Waiting for command $command');
-      }
-      await asyncSleep(1);
+    while (pendingCommands.containsKey(command)) {
+      await pendingCommands[command]!.released.future.timeout(
+          timeout * 2 - DateTime.now().difference(startTime),
+          onTimeout: () =>
+              throw TimeoutException('Waiting for command $command'));
     }
     if (_timedOutCommands.contains(command)) {
       throw StateError(
           'Command $command has an outstanding timed-out reply. Wait for it or reconnect before retrying.');
     }
-    messageQueue.removeWhere((message) => message.command == command);
-    commandQueue.add(command);
+    final pending =
+        (reply: Completer<ChameleonMessage>(), released: Completer<void>());
+    // A disconnect may fail the reply before anything awaits it.
+    pending.reply.future.ignore();
+    pendingCommands[command] = pending;
     try {
       final frame = _makeRawDataFrameBytes(command, 0, data);
-      log.t("Sending: ${bytesToHex(frame)}");
+      log.t(() => "Sending: ${bytesToHex(frame)}");
       if (skipReceive) {
         // Reboot/reset commands may disconnect before the write completes.
         try {
@@ -190,18 +212,13 @@ class ChameleonCommunicator {
         return null;
       }
       await serial.write(frame);
-      final sentAt = DateTime.now();
-      while (true) {
-        final index = messageQueue.indexWhere((m) => m.command == command);
-        if (index != -1) return messageQueue.removeAt(index);
-        if (DateTime.now().difference(sentAt) > timeout) {
-          _timedOutCommands.add(command);
-          throw TimeoutException('Waiting for response for command $command');
-        }
-        await asyncSleep(1);
-      }
+      return await pending.reply.future.timeout(timeout, onTimeout: () {
+        _timedOutCommands.add(command);
+        throw TimeoutException('Waiting for response for command $command');
+      });
     } finally {
-      commandQueue.remove(command);
+      pendingCommands.remove(command);
+      pending.released.complete();
     }
   }
 

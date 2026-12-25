@@ -111,6 +111,7 @@ class ChameleonGUIState extends ChangeNotifier {
 
   void onConnectorStateChanged() {
     if (connector == null || !connector!.connected) {
+      communicator?.failPendingCommands();
       communicator = null;
       progress = null;
     }
