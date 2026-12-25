@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/gui/page/read_card.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
@@ -76,6 +78,19 @@ int mfUltralightGetPagesCount(TagType type) {
     return 231;
   }
   return 0;
+}
+
+/// Full .bin dump of [pages]. Pages that are missing or couldn't be read are
+/// zero-filled, so every page stays at its offset and the size matches [type].
+Uint8List mfUltralightGetExportBytes(TagType type, List<Uint8List> pages) {
+  final output =
+      Uint8List(max(pages.length, mfUltralightGetPagesCount(type)) * 4);
+  for (final (page, data) in pages.indexed) {
+    if (data.length == 4) {
+      output.setAll(page * 4, data);
+    }
+  }
+  return output;
 }
 
 int mfUltralightGetPasswordPage(TagType type) {

@@ -396,6 +396,8 @@ Future<void> saveTag(CardSave tag, BuildContext context, bool bin) async {
       tagDump = mfClassicGetExportBytes(
           chameleonTagTypeGetMfClassicType(tag.tag), tag.data,
           isEV1: chameleonTagSaveCheckForMifareClassicEV1(tag));
+    } else if (isMifareUltralight(tag.tag)) {
+      tagDump = mfUltralightGetExportBytes(tag.tag, tag.data);
     } else {
       List<int> dump = [];
       for (var block in tag.data) {

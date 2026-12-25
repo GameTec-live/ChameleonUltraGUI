@@ -224,21 +224,13 @@ class CardReaderState extends State<MifareUltralightHelper> {
   Future<void> saveCard({bool bin = false}) async {
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);
 
-    List<int> cardDump = [];
     var localizations = AppLocalizations.of(context)!;
-    for (var page = 0; page < cardData.length; page++) {
-      if (cardData[page].isEmpty) {
-        cardDump.addAll(Uint8List(4));
-      } else {
-        cardDump.addAll(cardData[page]);
-      }
-    }
 
     if (bin) {
       await FilePicker.saveFile(
         dialogTitle: '${localizations.output_file}:',
         fileName: '${widget.hfInfo.uid.replaceAll(" ", "")}.bin',
-        bytes: Uint8List.fromList(cardDump),
+        bytes: mfUltralightGetExportBytes(widget.hfInfo.type, cardData),
       );
     } else {
       var tags = appState.sharedPreferencesProvider.getCards();
