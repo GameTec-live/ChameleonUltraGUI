@@ -90,15 +90,23 @@ class ChameleonGUIState extends ChangeNotifier {
 
   bool devMode = false;
   double? progress; // DFU
-  bool writeInProgress = false; // Card write running on the write page
-  // Device tasks outside the write page (reads, scans, MIFARE dumps, key
-  // check and recovery). Each owner marks only itself, so a disposed page
-  // can never clear a task that a newer page instance started.
+
+  // Short device tasks (reads, scans). Each owner marks only itself, so a
+  // disposed page can never clear a task that a newer page instance started.
   final Set<Object> _deviceTasks = {};
-  bool get deviceTaskActive => _deviceTasks.isNotEmpty;
   void setDeviceTask(Object owner, bool active) =>
       active ? _deviceTasks.add(owner) : _deviceTasks.remove(owner);
   bool pluginRunActive = false; // A plugin run window is open
+
+  // Device each running [runDeviceWork] belongs to
+  final List<ChameleonCommunicator?> _deviceWork = [];
+
+  /// Work on the connected device is running. Work left over from a device
+  /// that has disconnected doesn't count.
+  bool get deviceBusy => _deviceWork.contains(communicator);
+
+  /// Anything is still using a device, so no plugin may start.
+  bool get deviceTaskActive => _deviceTasks.isNotEmpty || _deviceWork.isNotEmpty;
 
   // Flashing easter egg
   bool easterEgg = false;
@@ -109,6 +117,21 @@ class ChameleonGUIState extends ChangeNotifier {
 
   void changesMade() {
     notifyListeners();
+  }
+
+  /// Wraps long work on the device (recovery, dump, write, upload), so that
+  /// [MainPage] keeps the page alive when the user switches tabs and keeps
+  /// other pages off the device until the work is done.
+  Future<void> runDeviceWork(Future<void> Function() work) async {
+    final device = communicator;
+    _deviceWork.add(device);
+    notifyListeners();
+    try {
+      await work();
+    } finally {
+      _deviceWork.remove(device);
+      notifyListeners();
+    }
   }
 
   void watchSync(SyncService sync) {
@@ -179,6 +202,25 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> {
   var selectedIndex = 0;
 
+  // Page whose device work is running, see [ChameleonGUIState.runDeviceWork]
+  int? _workPage;
+
+  // Pages that stay mounted (but hidden) when another one is selected
+  final Set<int> _keptPages = {};
+
+  /// While work is running, only its own page may use the device. Saved cards
+  /// and settings don't need it.
+  bool _isBlocked(ChameleonGUIState appState, int page) =>
+      appState.deviceBusy &&
+      page != (_workPage ?? selectedIndex) &&
+      page != 2 &&
+      page != 7;
+
+  /// Icon in the navigation rail, with a dot while hidden work is running.
+  Widget _railIcon(int page, IconData icon) => Badge(
+      isLabelVisible: page == _workPage && page != selectedIndex,
+      child: Icon(icon));
+
   // Both URL schemes share the same host-to-page mapping.
   static const _deepLinkSchemes = {'chameleonultra', 'cugui'};
 
@@ -235,17 +277,17 @@ class _MainPageState extends State<MainPage> {
     if (target < 0) {
       return;
     }
-    // A sub-page or dialog is open on top of the main page, or the page is
-    // writing a card: switching pages would dispose it, so ignore the link.
+    // A sub-page or dialog is open on top of the main page, or another page is
+    // working with the device: ignore the link.
     final appState = Provider.of<ChameleonGUIState>(context, listen: false);
-    if (appState.writeInProgress ||
+    if (_isBlocked(appState, target) ||
         (_navigatorKey.currentState?.canPop() ?? false)) {
       final log = appState.log;
       if (log != null) {
-        log.i('Deep link ignored, a write, sub-page or dialog is active: $uri');
+        log.i('Deep link ignored, device work, sub-page or dialog active: $uri');
       } else {
         debugPrint(
-          'Deep link ignored, a write, sub-page or dialog is active: $uri',
+          'Deep link ignored, device work, sub-page or dialog active: $uri',
         );
       }
       return;
@@ -275,7 +317,6 @@ class _MainPageState extends State<MainPage> {
     // Same rule as page links, plus no device task or plugin run in flight.
     if (_handlingPluginLink ||
         appState.pluginRunActive ||
-        appState.writeInProgress ||
         appState.deviceTaskActive ||
         (_navigatorKey.currentState?.canPop() ?? false)) {
       messenger.showSnackBar(
@@ -326,9 +367,13 @@ class _MainPageState extends State<MainPage> {
         ),
       );
       if (accepted != true || !mounted || !context.mounted) return;
-      setState(() => selectedIndex = 6); // Plugins page
-      final started =
-          await runPlugin(context, appState, plugin, input: launch.input);
+      // Work may have started while the prompt was open
+      var started = false;
+      if (!appState.deviceTaskActive) {
+        setState(() => selectedIndex = 6); // Plugins page
+        started =
+            await runPlugin(context, appState, plugin, input: launch.input);
+      }
       if (!started) {
         messenger.showSnackBar(
             SnackBar(content: Text(localizations.plugin_link_busy)));
@@ -391,6 +436,24 @@ class _MainPageState extends State<MainPage> {
     }
   }
 
+  Widget _buildPage(ChameleonGUIState appState, int index) => switch (index) {
+        // Sidebar Navigation
+        0 when appState.connector!.pendingConnection =>
+          const PendingConnectionPage(),
+        0 when !appState.connector!.connected => const ConnectPage(),
+        0 when appState.connector!.isDFU => const FlashingPage(),
+        0 => const HomePage(),
+        1 => const SlotManagerPage(),
+        2 => const SavedCardsPage(),
+        3 => const ReadCardPage(),
+        4 => const WriteCardPage(),
+        5 => const ToolsPage(),
+        6 => const PluginsPage(),
+        7 => const SettingsMainPage(),
+        8 => const DebugPage(),
+        _ => throw UnimplementedError('no widget for $index'),
+      };
+
   @override
   Widget build(BuildContext context) {
     var appState = context.watch<ChameleonGUIState>();
@@ -411,7 +474,6 @@ class _MainPageState extends State<MainPage> {
 
     appState.devMode = appState.sharedPreferencesProvider.isDebugMode();
 
-    Widget page; // Set Page
     if (!appState.connector!.connected &&
         selectedIndex != 0 &&
         selectedIndex != 2 &&
@@ -428,50 +490,23 @@ class _MainPageState extends State<MainPage> {
       selectedIndex = 0;
     }
 
-    switch (selectedIndex) {
-      // Sidebar Navigation
-      case 0:
-        if (appState.connector!.pendingConnection) {
-          page = const PendingConnectionPage();
-        } else {
-          if (appState.connector!.connected) {
-            if (appState.connector!.isDFU) {
-              page = const FlashingPage();
-            } else {
-              page = const HomePage();
-            }
-          } else {
-            page = const ConnectPage();
-          }
-        }
-        break;
-      case 1:
-        page = const SlotManagerPage();
-        break;
-      case 2:
-        page = const SavedCardsPage();
-        break;
-      case 3:
-        page = const ReadCardPage();
-        break;
-      case 4:
-        page = const WriteCardPage();
-        break;
-      case 5:
-        page = const ToolsPage();
-        break;
-      case 6:
-        page = const PluginsPage();
-        break;
-      case 7:
-        page = const SettingsMainPage();
-        break;
-      case 8:
-        page = const DebugPage();
-        break;
-      default:
-        throw UnimplementedError('no widget for $selectedIndex');
+    if (appState.connector!.connected && !appState.connector!.isDFU) {
+      _workPage = appState.deviceBusy ? _workPage ?? selectedIndex : null;
+      if (_workPage != null) {
+        _keptPages.add(_workPage!);
+      } else {
+        // The outcome of hidden work has been seen. Slots are always reloaded.
+        _keptPages.removeAll([selectedIndex, 1]);
+      }
+      if (selectedIndex == 3) {
+        _keptPages.add(3); // Keep the read result, even when idle
+      }
+    } else {
+      _workPage = null;
+      _keptPages.clear();
     }
+
+    final page = _buildPage(appState, selectedIndex);
 
     try {
       WakelockPlus.toggle(enable: page is FlashingPage);
@@ -535,13 +570,15 @@ class _MainPageState extends State<MainPage> {
                             destinations: [
                               // Sidebar Items
                               NavigationRailDestination(
+                                disabled: _isBlocked(appState, 0),
                                 icon: const Icon(Icons.home),
                                 label: Text(
                                     AppLocalizations.of(context)!.home), // Home
                               ),
                               NavigationRailDestination(
-                                disabled: !appState.connector!.connected,
-                                icon: const Icon(Icons.widgets),
+                                disabled: !appState.connector!.connected ||
+                                    _isBlocked(appState, 1),
+                                icon: _railIcon(1, Icons.widgets),
                                 label: Text(
                                     AppLocalizations.of(context)!.slot_manager),
                               ),
@@ -551,23 +588,27 @@ class _MainPageState extends State<MainPage> {
                                     AppLocalizations.of(context)!.saved_cards),
                               ),
                               NavigationRailDestination(
-                                disabled: !appState.connector!.connected,
-                                icon: const Icon(Icons.sensors),
+                                disabled: !appState.connector!.connected ||
+                                    _isBlocked(appState, 3),
+                                icon: _railIcon(3, Icons.sensors),
                                 label: Text(
                                     AppLocalizations.of(context)!.read_card),
                               ),
                               NavigationRailDestination(
-                                disabled: !appState.connector!.connected,
-                                icon: const Icon(Icons.system_update_alt),
+                                disabled: !appState.connector!.connected ||
+                                    _isBlocked(appState, 4),
+                                icon: _railIcon(4, Icons.system_update_alt),
                                 label: Text(
                                     AppLocalizations.of(context)!.write_card),
                               ),
                               NavigationRailDestination(
+                                disabled: _isBlocked(appState, 5),
                                 icon: const Icon(Icons.handyman),
                                 label:
                                     Text(AppLocalizations.of(context)!.tools),
                               ),
                               NavigationRailDestination(
+                                disabled: _isBlocked(appState, 6),
                                 icon: const Icon(Icons.extension),
                                 label: Text(AppLocalizations.of(context)!.plugins),
                               ),
@@ -578,6 +619,7 @@ class _MainPageState extends State<MainPage> {
                               ),
                               if (appState.devMode)
                                 NavigationRailDestination(
+                                  disabled: _isBlocked(appState, 8),
                                   icon: const Icon(Icons.bug_report),
                                   label: Text(
                                       '🐞 ${AppLocalizations.of(context)!.debug} 🐞'),
@@ -595,7 +637,25 @@ class _MainPageState extends State<MainPage> {
                   Expanded(
                     child: Container(
                       color: Theme.of(context).colorScheme.primaryContainer,
-                      child: page,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          for (final index in {..._keptPages, selectedIndex})
+                            Visibility(
+                              key: ValueKey(index),
+                              visible: index == selectedIndex,
+                              maintainState: true,
+                              // Idle hidden pages skip rebuilds until shown
+                              child: InheritedProvider.value(
+                                value: appState,
+                                updateShouldNotify: (_, _) =>
+                                    index == selectedIndex ||
+                                    index == _workPage,
+                                child: _buildPage(appState, index),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ],

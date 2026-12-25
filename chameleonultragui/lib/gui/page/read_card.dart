@@ -133,6 +133,12 @@ class ReadCardPageState extends State<ReadCardPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    // The page stays mounted when another tab is open, but must not keep
+    // using the reader there.
+    if (!Visibility.of(context)) {
+      stopContinuousHFScan();
+      stopContinuousLFScan();
+    }
   }
 
   void updateMifareClassicRecovery() {
@@ -306,8 +312,11 @@ class ReadCardPageState extends State<ReadCardPage> {
 
   @override
   void dispose() {
-    stopContinuousHFScan();
-    stopContinuousLFScan();
+    // Not stopContinuous...Scan(), setState() isn't allowed here
+    hfScanTimer?.cancel();
+    lfScanTimer?.cancel();
+    hfScanTimer = lfScanTimer = null;
+    _syncReadInProgress();
     super.dispose();
   }
 
@@ -545,13 +554,20 @@ class ReadCardPageState extends State<ReadCardPage> {
                                               setState(() {
                                                 scanInProgress = true;
                                               });
-                                              var info = await _readHF();
-                                              setState(() {
-                                                hfInfo = info.$1;
-                                                mfcInfo = info.$2;
-                                                mfuInfo = info.$3;
-                                                scanInProgress = false;
-                                              });
+                                              try {
+                                                var info = await _readHF();
+                                                setState(() {
+                                                  hfInfo = info.$1;
+                                                  mfcInfo = info.$2;
+                                                  mfuInfo = info.$3;
+                                                });
+                                              } finally {
+                                                if (mounted) {
+                                                  setState(() {
+                                                    scanInProgress = false;
+                                                  });
+                                                }
+                                              }
                                             } else if (appState
                                                     .connector!.device ==
                                                 ChameleonDevice.lite) {

@@ -313,8 +313,16 @@ class MifareClassicRecovery {
     update();
   }
 
-  Future<void> recoverKeys() =>
-      operation.run(() => _recoverKeys(), onCancelled: _clearCancelledProgress);
+  Future<void> recoverKeys() => operation.run(() async {
+        try {
+          await _recoverKeys();
+        } on RecoveryCancelled {
+          rethrow;
+        } catch (_) {
+          _clearCancelledProgress(); // a retry skips sectors marked as checking
+          rethrow;
+        }
+      }, onCancelled: _clearCancelledProgress);
 
   Future<void> _recoverKeys() async {
     state = localizations.checking_card_info;

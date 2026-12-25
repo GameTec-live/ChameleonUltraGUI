@@ -37,22 +37,30 @@ class MifareClassicHelper extends StatefulWidget {
 }
 
 class CardReaderState extends State<MifareClassicHelper> {
-  ChameleonGUIState? _appState;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _appState = Provider.of<ChameleonGUIState>(context, listen: false);
-  }
+  String dumpName = "";
+  bool skipDefaultDictionary = false;
 
   @override
   void dispose() {
-    _appState?.setDeviceTask(this, false);
+    // e.g. the device disconnected: don't go on with the next one, and don't
+    // report progress to a page that is gone
+    widget.mfcInfo.recovery
+      ?..update = () {}
+      ..operation.cancel();
     super.dispose();
   }
 
-  String dumpName = "";
-  bool skipDefaultDictionary = false;
+  /// Runs recovery work. The device may have been switched to emulator mode
+  /// on another page since the card was read.
+  Future<void> _run(Future<void> Function() work) {
+    final appState = context.read<ChameleonGUIState>();
+    return appState.runDeviceWork(() async {
+      if (!await appState.communicator!.isReaderDeviceMode()) {
+        await appState.communicator!.setReaderDeviceMode(true);
+      }
+      await work();
+    });
+  }
 
   Future<void> exportFoundKeys() async {
     await showDialog(
@@ -116,14 +124,12 @@ class CardReaderState extends State<MifareClassicHelper> {
     widget.mfcInfo.recovery?.selectedDictionary ??=
         widget.mfcInfo.recovery?.dictionaries[0];
 
-    final taskOngoing = [
+    WakelockPlus.toggle(
+        enable: [
       MifareClassicState.checkKeysOngoing,
       MifareClassicState.recoveryOngoing,
       MifareClassicState.dumpOngoing
-    ].contains(widget.mfcInfo.state);
-    WakelockPlus.toggle(enable: taskOngoing);
-    // Lets deep links wait until the device is free.
-    _appState?.setDeviceTask(this, taskOngoing);
+    ].contains(widget.mfcInfo.state));
 
     return Column(children: [
       const SizedBox(height: 16),
@@ -193,7 +199,13 @@ class CardReaderState extends State<MifareClassicHelper> {
                                     MifareClassicState.recoveryOngoing;
                               });
 
-                              await widget.mfcInfo.recovery?.recoverKeys();
+                              try {
+                                await _run(widget.mfcInfo.recovery!.recoverKeys);
+                              } catch (_) {
+                                widget.mfcInfo.recovery!.error =
+                                    localizations.recovery_error_recover_keys;
+                              }
+                              if (!mounted) return;
 
                               if (widget.mfcInfo.recovery!.operation.wasCancelled ||
                                   widget.mfcInfo.recovery!.error.isNotEmpty) {
@@ -224,7 +236,8 @@ class CardReaderState extends State<MifareClassicHelper> {
                                 });
 
                                 try {
-                                  await widget.mfcInfo.recovery?.dumpData();
+                                  await _run(widget.mfcInfo.recovery!.dumpData);
+                                  if (!mounted) return;
 
                                   setState(() {
                                     widget.mfcInfo.recovery?.dumpProgress = 0;
@@ -232,6 +245,7 @@ class CardReaderState extends State<MifareClassicHelper> {
                                         ? MifareClassicState.recovery : MifareClassicState.save;
                                   });
                                 } catch (_) {
+                                  if (!mounted) return;
                                   setState(() {
                                     widget.mfcInfo.recovery?.error =
                                         localizations.recovery_error_dump_data;
@@ -310,8 +324,8 @@ class CardReaderState extends State<MifareClassicHelper> {
                       });
 
                       try {
-                        await widget.mfcInfo.recovery!.checkKeys(
-                            skipDefaultDictionary: skipDefaultDictionary);
+                        await _run(() => widget.mfcInfo.recovery!.checkKeys(
+                            skipDefaultDictionary: skipDefaultDictionary));
 
                         if (widget.mfcInfo.recovery!.operation.wasCancelled) {
                           if (mounted) {
@@ -367,7 +381,8 @@ class CardReaderState extends State<MifareClassicHelper> {
                           });
 
                           try {
-                            await widget.mfcInfo.recovery?.dumpData();
+                            await _run(widget.mfcInfo.recovery!.dumpData);
+                            if (!mounted) return;
 
                             setState(() {
                               widget.mfcInfo.recovery?.dumpProgress = 0;
@@ -375,6 +390,7 @@ class CardReaderState extends State<MifareClassicHelper> {
                                   ? MifareClassicState.dump : MifareClassicState.save;
                             });
                           } catch (_) {
+                            if (!mounted) return;
                             setState(() {
                               widget.mfcInfo.recovery?.error =
                                   localizations.recovery_error_dump_data;

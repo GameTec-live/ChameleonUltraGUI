@@ -363,7 +363,11 @@ class SlotManagerPageState extends State<SlotManagerPage> {
 
     return showSearch<String>(
       context: context,
-      delegate: CardSearchDelegate(cards: tags, onTap: onTap),
+      delegate: CardSearchDelegate(
+          cards: tags,
+          onTap: (CardSave card, dynamic close,
+                  AppLocalizations localizations) =>
+              appState.runDeviceWork(() => onTap(card, close, localizations))),
     );
   }
 

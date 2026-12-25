@@ -21,6 +21,9 @@ class _SlowReader extends ChameleonCommunicator {
   final hold = Completer<void>();
 
   @override
+  Future<bool> isReaderDeviceMode() async => true;
+
+  @override
   Future<Uint8List> send14ARaw(
     Uint8List data, {
     int respTimeoutMs = 100,

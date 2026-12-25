@@ -130,16 +130,9 @@ class WriteCardPageState extends State<WriteCardPage> {
     });
   }
 
-  Future<void> writeCard() async {
-    // Deep links must not switch pages (and dispose this one) mid-write.
-    var appState = Provider.of<ChameleonGUIState>(context, listen: false);
-    appState.writeInProgress = true;
-    try {
-      await _writeCard();
-    } finally {
-      appState.writeInProgress = false;
-    }
-  }
+  // Keeps this page alive when the user switches tabs mid-write.
+  Future<void> writeCard() =>
+      context.read<ChameleonGUIState>().runDeviceWork(_writeCard);
 
   Future<void> _writeCard() async {
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);

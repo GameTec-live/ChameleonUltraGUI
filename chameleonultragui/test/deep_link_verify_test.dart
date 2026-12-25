@@ -1,6 +1,8 @@
 // Widget tests for deep links: the chameleonultra:// and cugui:// URL schemes
 // handled by MainPage through app_links. The app_links platform channels are
 // mocked, so the tests need neither a device nor the native plugin.
+import 'dart:async';
+
 import 'package:chameleonultragui/gui/page/connect.dart';
 import 'package:chameleonultragui/gui/page/flashing.dart';
 import 'package:chameleonultragui/gui/page/plugins.dart';
@@ -207,17 +209,22 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
-  testWidgets('link is ignored while a card write is running', (t) async {
+  testWidgets('links to pages that use the device wait for running work', (
+    t,
+  ) async {
     await pumpApp(t);
     await emit(t, 'cugui://cards');
-    appState(t).writeInProgress = true;
-    await emit(t, 'cugui://settings');
+    final work = Completer<void>();
+    unawaited(appState(t).runDeviceWork(() => work.future));
+    await emit(t, 'cugui://tools');
     expect(find.byType(SavedCardsPage), findsOneWidget);
-    expect(find.byType(SettingsMainPage), findsNothing);
-    // Once the write has finished, links work again.
-    appState(t).writeInProgress = false;
+    expect(find.byType(ToolsPage), findsNothing);
     await emit(t, 'cugui://settings');
     expect(find.byType(SettingsMainPage), findsOneWidget);
+    work.complete();
+    await t.pump();
+    await emit(t, 'cugui://tools');
+    expect(find.byType(ToolsPage), findsOneWidget);
     await t.pump(const Duration(seconds: 1));
   });
 
@@ -309,6 +316,39 @@ void main() {
     await emit(t, 'cu://cards');
     await emit(t, 'https://cards');
     expect(find.byType(SettingsMainPage), findsOneWidget);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('plugin links do not start a plugin while work is running', (
+    t,
+  ) async {
+    await PluginStore().save([
+      Plugin(id: 'demo-id', name: 'Demo', code: 'return'),
+    ]);
+    await pumpApp(t);
+    final busy = find.textContaining('Another plugin or task is running');
+    var work = Completer<void>();
+    unawaited(appState(t).runDeviceWork(() => work.future));
+    await emit(t, 'cugui://plugin/run?id=demo-id');
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Run Demo?'), findsNothing);
+    expect(busy, findsOneWidget);
+    work.complete();
+    await t.pump(const Duration(seconds: 5));
+    await t.pump(const Duration(seconds: 1));
+    expect(busy, findsNothing);
+
+    // Work that starts while the prompt is open wins as well.
+    await emit(t, 'cugui://plugin/run?id=demo-id');
+    await t.pump(const Duration(seconds: 1));
+    work = Completer<void>();
+    unawaited(appState(t).runDeviceWork(() => work.future));
+    await t.tap(find.text('Run'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(busy, findsOneWidget);
+    expect(find.byType(PluginsPage), findsNothing);
+    work.complete();
     await t.pump(const Duration(seconds: 1));
   });
 

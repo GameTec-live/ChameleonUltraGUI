@@ -154,6 +154,7 @@
   "recovery_error_no_keys_darkside": "No keys and not vulnerable to Darkside attack",
   "recovery_error_dict": "Something went wrong in dictionary check",
   "recovery_error_dump_data": "Something went wrong while dumping data",
+  "recovery_error_recover_keys": "Something went wrong while recovering keys. Keep the card on the reader and try again",
   "output_file": "Please select an output file",
   "hf_tag_info": "HF Tag Info",
   "lf_tag_info": "LF Tag Info",
