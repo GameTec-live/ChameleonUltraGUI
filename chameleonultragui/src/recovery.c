@@ -41,6 +41,9 @@ int recovery_is_cancelled(void) {
 }
 #endif
 
+// Release a key list returned by one of the solvers below.
+FFI_PLUGIN_EXPORT void recovery_free(uint64_t *keys) { free(keys); }
+
 #define MEM_CHUNK 10000
 #define TRY_KEYS 50
 

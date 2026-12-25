@@ -130,6 +130,12 @@ final _setCancelled = ffi.DynamicLibrary.open(resolvePath())
     .lookupFunction<ffi.Void Function(ffi.Int32), void Function(int)>(
         'recovery_set_cancelled');
 
+// Results are allocated by the library's C runtime, which has to free them too:
+// on Windows it differs from the one behind package:ffi.
+final _freeNative = ffi.DynamicLibrary.open(resolvePath()).lookupFunction<
+    ffi.Void Function(ffi.Pointer<ffi.Uint64>),
+    void Function(ffi.Pointer<ffi.Uint64>)>('recovery_free');
+
 // Submit one native search at a time. Only the active request owns the shared
 // native cancellation flag; cancelled queued requests never reach the worker.
 Future<void> _nativeQueue = Future.value();
@@ -310,11 +316,12 @@ Future<SendPort> _helperIsolateSendPort = () async {
   // Start the helper isolate.
   await Isolate.spawn((SendPort sendPort) async {
     final ReceivePort helperReceivePort = ReceivePort()
-      ..listen((dynamic data) {
-        // On the helper isolate listen to requests and respond to them.
+      ..listen((dynamic data) => using((arena) {
+        // On the helper isolate listen to requests and respond to them. The
+        // arena frees the arguments and results once a request is done.
         if (data is DarksideRequest) {
-          Pointer<Darkside> pointer = calloc();
-          final itemPointer = calloc<DarksideItem>(data.darkside.items.length);
+          Pointer<Darkside> pointer = arena();
+          final itemPointer = arena<DarksideItem>(data.darkside.items.length);
           pointer.ref.uid = data.darkside.uid;
           var i = 0;
           for (var item in data.darkside.items) {
@@ -329,10 +336,11 @@ Future<SendPort> _helperIsolateSendPort = () async {
           pointer.ref.items = itemPointer;
           pointer.ref.count = i;
 
-          Pointer<Uint32> count = calloc();
+          Pointer<Uint32> count = arena();
           count.value = 0;
           List<int> keys = [];
-          final Pointer<Uint64> result = _bindings.darkside(pointer, count);
+          final Pointer<Uint64> result =
+              arena.using(_bindings.darkside(pointer, count), _freeNative);
           for (var i = 0; i < count.value; i++) {
             keys.add(result[i]);
           }
@@ -340,7 +348,7 @@ Future<SendPort> _helperIsolateSendPort = () async {
           sendPort.send(response);
           return;
         } else if (data is NestedRequest) {
-          Pointer<Nested> pointer = calloc();
+          Pointer<Nested> pointer = arena();
           pointer.ref.uid = data.nested.uid;
           pointer.ref.dist = data.nested.distance;
           pointer.ref.nt0 = data.nested.nt0;
@@ -350,10 +358,11 @@ Future<SendPort> _helperIsolateSendPort = () async {
           pointer.ref.nt1_enc = data.nested.nt1Enc;
           pointer.ref.par1 = data.nested.par1;
 
-          Pointer<Uint32> count = calloc();
+          Pointer<Uint32> count = arena();
           count.value = 0;
           List<int> keys = [];
-          final Pointer<Uint64> result = _bindings.nested(pointer, count);
+          final Pointer<Uint64> result =
+              arena.using(_bindings.nested(pointer, count), _freeNative);
           for (var i = 0; i < count.value; i++) {
             keys.add(result[i]);
           }
@@ -361,7 +370,7 @@ Future<SendPort> _helperIsolateSendPort = () async {
           sendPort.send(response);
           return;
         } else if (data is Mfkey32Request) {
-          Pointer<Mfkey32> pointer = calloc();
+          Pointer<Mfkey32> pointer = arena();
           pointer.ref.uid = data.mfkey32.uid;
           pointer.ref.nt0 = data.mfkey32.nt0;
           pointer.ref.nt1 = data.mfkey32.nt1;
@@ -375,7 +384,7 @@ Future<SendPort> _helperIsolateSendPort = () async {
           sendPort.send(response);
           return;
         } else if (data is Mfkey64Request) {
-          Pointer<Mfkey64> pointer = calloc();
+          Pointer<Mfkey64> pointer = arena();
           pointer.ref.uid = data.mfkey64.uid;
           pointer.ref.nt = data.mfkey64.nt;
           pointer.ref.nr_enc = data.mfkey64.nrEnc;
@@ -387,7 +396,7 @@ Future<SendPort> _helperIsolateSendPort = () async {
           sendPort.send(response);
           return;
         } else if (data is StaticNestedRequest) {
-          Pointer<StaticNested> pointer = calloc();
+          Pointer<StaticNested> pointer = arena();
           pointer.ref.uid = data.nested.uid;
           pointer.ref.key_type = data.nested.keyType;
           pointer.ref.nt0 = data.nested.nt0;
@@ -395,11 +404,11 @@ Future<SendPort> _helperIsolateSendPort = () async {
           pointer.ref.nt1 = data.nested.nt1;
           pointer.ref.nt1_enc = data.nested.nt1Enc;
 
-          Pointer<Uint32> count = calloc();
+          Pointer<Uint32> count = arena();
           count.value = 0;
           List<int> keys = [];
           final Pointer<Uint64> result =
-              _bindings.static_nested(pointer, count);
+              arena.using(_bindings.static_nested(pointer, count), _freeNative);
           for (var i = 0; i < count.value; i++) {
             keys.add(result[i]);
           }
@@ -407,17 +416,19 @@ Future<SendPort> _helperIsolateSendPort = () async {
           sendPort.send(response);
           return;
         } else if (data is StaticEncryptedNestedRequest) {
-          Pointer<StaticEncryptedNested> pointer = calloc();
+          Pointer<StaticEncryptedNested> pointer = arena();
           pointer.ref.uid = data.nested.uid;
           pointer.ref.nt = data.nested.nt;
           pointer.ref.nt_enc = data.nested.ntEnc;
           pointer.ref.nt_par_enc = data.nested.ntParEnc;
 
-          Pointer<Uint32> count = calloc();
+          Pointer<Uint32> count = arena();
           count.value = 0;
           List<int> keys = [];
           final Pointer<Uint64> result =
-              _bindings.static_encrypted_nested(pointer, count);
+              arena.using(
+                  _bindings.static_encrypted_nested(pointer, count),
+                  _freeNative);
           for (var i = 0; i < count.value; i++) {
             keys.add(result[i]);
           }
@@ -425,9 +436,9 @@ Future<SendPort> _helperIsolateSendPort = () async {
           sendPort.send(response);
           return;
         } else if (data is HardNestedRequest) {
-          Pointer<HardNested> pointer = calloc();
+          Pointer<HardNested> pointer = arena();
           final Pointer<Uint8> uint8Ptr =
-              calloc<Uint8>(data.nested.nonces.length);
+              arena<Uint8>(data.nested.nonces.length);
           uint8Ptr
               .asTypedList(data.nested.nonces.length)
               .setAll(0, data.nested.nonces);
@@ -442,7 +453,7 @@ Future<SendPort> _helperIsolateSendPort = () async {
           return;
         }
         throw UnsupportedError('Unsupported message type: ${data.runtimeType}');
-      });
+      }));
 
     // Send the port to the main isolate on which we can receive requests.
     sendPort.send(helperReceivePort.sendPort);

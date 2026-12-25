@@ -66,6 +66,18 @@ void main() {
     expect(keys.contains(0xFFFFFFFFFFFF), true);
   });
 
+  test('Test mfkey32', () async {
+    var mfkey = Mfkey32Dart(
+        uid: 0x9C599B32,
+        nt0: 0x0E21FD0C,
+        nr0Enc: 0xBC783FFD,
+        ar0Enc: 0x1A0A3B0A,
+        nt1: 0x3649B007,
+        nr1Enc: 0x875B8D79,
+        ar1Enc: 0x3616493B);
+    expect(await recovery.mfkey32(mfkey), [0xA0A1A2A3A4A5]);
+  });
+
   test('Test static encrypted nested', () async {
     var nested = StaticEncryptedNestedDart(
         uid: 0x72000003, nt: 0x82d91e42, ntEnc: 0x98b90e04, ntParEnc: 1011);

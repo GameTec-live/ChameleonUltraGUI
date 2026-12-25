@@ -2,7 +2,9 @@ import 'package:chameleonultragui/gui/component/cancel_recovery.dart';
 import 'package:chameleonultragui/helpers/recovery_operation.dart';
 import 'package:chameleonultragui/gui/component/error_page.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/dictionary/export.dart';
+import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/general.dart';
+import 'package:chameleonultragui/helpers/mifare_classic/mfkey32.dart';
 import 'package:chameleonultragui/main.dart';
 import 'package:chameleonultragui/recovery/recovery.dart';
 import 'package:chameleonultragui/recovery/recovery.dart' as recovery;
@@ -14,49 +16,47 @@ import 'package:flutter/services.dart';
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 
 class Mfkey32Menu extends StatefulWidget {
-  const Mfkey32Menu({super.key});
+  /// Replaceable, so tests don't need the native library.
+  final Future<List<int>> Function(Mfkey32Dart mfkey,
+      {RecoveryOperation? operation}) solver;
+
+  const Mfkey32Menu({super.key, this.solver = recovery.mfkey32});
 
   @override
   Mfkey32MenuState createState() => Mfkey32MenuState();
 }
 
 class Mfkey32MenuState extends State<Mfkey32Menu> {
-  final TextEditingController controller = TextEditingController();
-  late Future<(bool, int)> detectionStatusFuture;
-  bool isDetectionMode = false;
-  int detectionCount = -1;
-  List<Uint8List> keys = [];
-  bool saveKeys = false;
+  late final Future<int> detectionCount;
+
+  /// Where each recovered key was first found.
+  final Map<int, DetectionResult> keys = {};
   bool loading = false;
   final operation = RecoveryOperation();
-  String outputUid = "";
-  List<Row> displayKeys = [];
-  List<int> displayedKeys = [];
-  int progress = -1;
+
+  /// Null until the nonces are downloaded and the first pair is checked.
+  double? progress;
 
   @override
   void initState() {
     super.initState();
-    detectionStatusFuture = getMf1DetectionStatus();
+    detectionCount = getMf1DetectionCount();
   }
 
-  Future<(bool, int)> getMf1DetectionStatus() async {
-    var appState = context.read<ChameleonGUIState>();
-
-    return (
-      await appState.communicator!.isMf1DetectionMode(),
-      await appState.communicator!.getMf1DetectionCount(),
-    );
+  @override
+  void dispose() {
+    operation.cancel();
+    super.dispose();
   }
 
-  Future<void> updateDetectionStatus() async {
-    var (mode, count) = await getMf1DetectionStatus();
+  Future<int> getMf1DetectionCount() async =>
+      context.read<ChameleonGUIState>().communicator!.getMf1DetectionCount();
 
-    setState(() {
-      isDetectionMode = mode;
-      detectionCount = count;
-    });
-  }
+  Uint8List keyBytes(int key) => u64ToBytes(key).sublist(2, 8);
+
+  String keyHex(int key) => bytesToHex(keyBytes(key)).toUpperCase();
+
+  String uidHex(int uid) => bytesToHex(u32ToBytes(uid)).toUpperCase();
 
   Future<void> handleMfkeyCalculation() async {
     var appState = context.read<ChameleonGUIState>();
@@ -66,70 +66,27 @@ class Mfkey32MenuState extends State<Mfkey32Menu> {
     var detections = await operation.wait(appState.communicator!
         .getMf1DetectionResult(count,
             checkCancelled: operation.checkCancelled));
-    for (var item in detections.entries) {
-      var uid = item.key;
-      for (var item in item.value.entries) {
-        var block = item.key;
-        for (var item in item.value.entries) {
-          var key = item.key;
-          for (var i = 0; i < item.value.length; i++) {
-            for (var j = i + 1; j < item.value.length; j++) {
-              var item0 = item.value[i];
-              var item1 = item.value[j];
-              var mfkey = Mfkey32Dart(
-                uid: uid,
-                nt0: item0.nt,
-                nt1: item1.nt,
-                nr0Enc: item0.nr,
-                ar0Enc: item0.ar,
-                nr1Enc: item1.nr,
-                ar1Enc: item1.ar,
-              );
-              var recoveredKey = await operation
-                  .wait(recovery.mfkey32(mfkey, operation: operation));
-              keys.add(u64ToBytes((recoveredKey)[0]).sublist(2, 8));
-              outputUid =
-                  bytesToHex(u64ToBytes(uid).sublist(4, 8)).toUpperCase();
-              if (!displayedKeys.contains(Object.hashAll(
-                  u64ToBytes((recoveredKey)[0]).sublist(4, 8)))) {
-                displayKeys.add(Row(
-                  children: [
-                    Text(
-                      bytesToHex(u64ToBytes(uid).sublist(4, 8)).toUpperCase(),
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(width: 8.0),
-                    TextButton(
-                      onPressed: () async {
-                        ClipboardData data = ClipboardData(
-                            text: bytesToHex(
-                                    u64ToBytes((recoveredKey)[0]).sublist(2, 8))
-                                .toUpperCase());
-                        await Clipboard.setData(data);
-                      },
-                      child: Text(
-                        "block $block key $key: ${bytesToHex(u64ToBytes((recoveredKey)[0]).sublist(2, 8)).toUpperCase()}",
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ));
-                displayedKeys.add(Object.hashAll(
-                    u64ToBytes((recoveredKey)[0]).sublist(4, 8)));
-              }
-              setState(() {
-                displayKeys = displayKeys;
-                progress = (i * 100 / item.value.length).round();
-              });
-            }
+    // One group per UID, block and key type. A single nonce can't be solved.
+    var groups = [
+      for (var blocks in detections.values)
+        for (var types in blocks.values)
+          for (var group in types.values)
+            if (group.length > 1) group
+    ];
+
+    for (var (index, group) in groups.indexed) {
+      var results = recoverMfkey32Keys(
+          group,
+          (mfkey) =>
+              operation.wait(widget.solver(mfkey, operation: operation)));
+      await for (var (:key, progress: groupProgress) in results) {
+        if (!mounted) return;
+        setState(() {
+          if (key != null) {
+            keys.putIfAbsent(key, () => group.first);
           }
-        }
+          progress = (index + groupProgress) / groups.length;
+        });
       }
     }
   }
@@ -138,8 +95,8 @@ class Mfkey32MenuState extends State<Mfkey32Menu> {
   Widget build(BuildContext context) {
     var localizations = AppLocalizations.of(context)!;
     return FutureBuilder(
-      future: detectionStatusFuture,
-      builder: (BuildContext context, AsyncSnapshot snapshot) {
+      future: detectionCount,
+      builder: (BuildContext context, AsyncSnapshot<int> snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return Scaffold(
             appBar: AppBar(
@@ -150,15 +107,7 @@ class Mfkey32MenuState extends State<Mfkey32Menu> {
         } else if (snapshot.hasError) {
           return ErrorPage(errorMessage: snapshot.error.toString());
         } else {
-          if (detectionCount == -1) {
-            updateDetectionStatus();
-            return Scaffold(
-              appBar: AppBar(
-                title: const Text('Mfkey32'),
-              ),
-              body: const Center(child: CircularProgressIndicator()),
-            );
-          }
+          final count = snapshot.requireData;
 
           return Scaffold(
             appBar: AppBar(
@@ -182,11 +131,11 @@ class Mfkey32MenuState extends State<Mfkey32Menu> {
                     loading
                         ? OutlinedButton(
                             onPressed: null,
-                            child: Text(localizations
-                                .recover_keys_nonce(detectionCount)),
+                            child:
+                                Text(localizations.recover_keys_nonce(count)),
                           )
                         : ElevatedButton(
-                            onPressed: (detectionCount > 0)
+                            onPressed: (count > 0)
                                 ? () async {
                                     setState(() {
                                       loading = true;
@@ -197,28 +146,28 @@ class Mfkey32MenuState extends State<Mfkey32Menu> {
                                     } finally {
                                       if (mounted) {
                                         setState(() {
-                                          saveKeys = keys.isNotEmpty;
                                           loading = false;
-                                          progress = -1;
+                                          progress = null;
                                         });
                                       }
                                     }
                                   }
                                 : null,
-                            child: Text(localizations
-                                .recover_keys_nonce(detectionCount)),
+                            child:
+                                Text(localizations.recover_keys_nonce(count)),
                           ),
                     if (loading) CancelRecovery(operation: operation),
                     const SizedBox(height: 8.0),
                     Visibility(
-                      visible: saveKeys,
+                      visible: !loading && keys.isNotEmpty,
                       child: ElevatedButton(
                         onPressed: () {
                           showDialog<String>(
                               context: context,
                               builder: (BuildContext context) =>
                                   DictionaryExportMenu(
-                                      defaultName: outputUid, keys: keys));
+                                      defaultName: uidHex(keys.values.last.uid),
+                                      keys: keys.keys.map(keyBytes).toList()));
                         },
                         child: Text(localizations.save_recovered_keys),
                       ),
@@ -227,7 +176,31 @@ class Mfkey32MenuState extends State<Mfkey32Menu> {
                     Expanded(
                       child: ListView(
                         children: [
-                          ...displayKeys,
+                          for (var MapEntry(key: key, value: source)
+                              in keys.entries)
+                            Row(
+                              children: [
+                                Text(
+                                  uidHex(source.uid),
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(width: 8.0),
+                                TextButton(
+                                  onPressed: () => Clipboard.setData(
+                                      ClipboardData(text: keyHex(key))),
+                                  child: Text(
+                                    "block ${source.block} key ${source.type == 0x60 ? 'A' : 'B'}: ${keyHex(key)}",
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           loading
                               ? const Center(child: CircularProgressIndicator())
                               : const SizedBox(),
@@ -242,10 +215,7 @@ class Mfkey32MenuState extends State<Mfkey32Menu> {
                         ],
                       ),
                     ),
-                    if (progress != -1)
-                      LinearProgressIndicator(
-                        value: (progress / 100).toDouble(),
-                      )
+                    if (loading) LinearProgressIndicator(value: progress)
                   ],
                 ),
               ),
