@@ -173,7 +173,12 @@ Future<_Reader> _openWriteCard(WidgetTester tester, CardSave dump) async {
       child: MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const WriteCardPage(),
+        // Like main.dart, which leaves this page when the device disconnects.
+        home: Consumer<ChameleonGUIState>(
+          builder: (_, appState, _) => appState.communicator == null
+              ? const Text('Disconnected')
+              : const WriteCardPage(),
+        ),
       ),
     ),
   );
@@ -204,6 +209,70 @@ Future<void> _pickCardAndGen1(
 }
 
 void main() {
+  testWidgets('picking a dump closes the picker when the reader times out', (
+    tester,
+  ) async {
+    final reader = await _openWriteCard(tester, _dump(TagType.mifare1K, 64));
+    reader.timeoutOnce = 'detect';
+
+    await _tap(tester, find.text('Select saved card'));
+    await _tap(tester, find.text('Door'));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(TextField), findsNothing); // the picker's search field
+    expect(find.widgetWithText(FilterChip, 'Door'), findsOneWidget);
+  });
+
+  testWidgets('picking a dump after a disconnect closes the picker', (
+    tester,
+  ) async {
+    await _openWriteCard(tester, _dump(TagType.mifare1K, 64));
+    final appState = tester
+        .element(find.byType(WriteCardPage))
+        .read<ChameleonGUIState>();
+    await _tap(tester, find.text('Select saved card'));
+
+    appState.connector!.connected = false;
+    appState.onConnectorStateChanged();
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Door'));
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Disconnected'), findsOneWidget);
+  });
+
+  testWidgets('auto-detect shows progress and reports reader errors', (
+    tester,
+  ) async {
+    final reader = await _openWriteCard(tester, _dump(TagType.mifare1K, 64));
+    reader.card = _gen1a1k;
+    await _tap(tester, find.text('Select saved card'));
+    await _tap(tester, find.text('Door'));
+    await _tap(tester, _button('Next'));
+    final next = _button('Next').hitTestable();
+
+    reader.hold = Completer();
+    reader.holdAt = 'detect';
+    await tester.tap(find.text('Auto-detect Magic card type').hitTestable());
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(tester.widget<TextButton>(next).onPressed, isNull);
+
+    reader.hold!.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('gen1'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.widget<TextButton>(next).onPressed, isNotNull);
+
+    // Not a Gen1 card, so the Gen2 check scans it
+    reader.card = _ntag;
+    reader.timeoutOnce = 'scan';
+    await _tap(tester, find.text('Auto-detect Magic card type'));
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Error: TimeoutException'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
   testWidgets('a card put on after picking the dump is written', (
     tester,
   ) async {

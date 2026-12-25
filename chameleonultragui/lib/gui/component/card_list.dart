@@ -8,23 +8,32 @@ import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 
 enum SearchFilter { all, hf, lf }
 
+/// Called with the tapped card. The picker stays open until [close] is called.
+typedef CardTapCallback = void Function(
+  CardSave card,
+  void Function(BuildContext context, String result) close,
+  AppLocalizations localizations,
+);
+
 class CardSearchDelegate extends SearchDelegate<String> {
   final List<CardSave> cards;
-  final dynamic onTap;
-  SearchFilter filter;
+  final CardTapCallback onTap;
+  final ValueNotifier<SearchFilter> _filter;
 
-  CardSearchDelegate(
-      {required this.cards,
-      required this.onTap,
-      this.filter = SearchFilter.all});
+  CardSearchDelegate({
+    required this.cards,
+    required this.onTap,
+    SearchFilter filter = SearchFilter.all,
+  }) : _filter = ValueNotifier(filter);
 
   @override
   List<Widget> buildActions(BuildContext context) {
     var localizations = AppLocalizations.of(context)!;
 
     return [
-      StatefulBuilder(
-        builder: (BuildContext context, StateSetter setState) {
+      ValueListenableBuilder(
+        valueListenable: _filter,
+        builder: (context, filter, _) {
           return DropdownButton(
             items: [
               DropdownMenuItem(
@@ -54,9 +63,7 @@ class CardSearchDelegate extends SearchDelegate<String> {
             ],
             onChanged: (SearchFilter? value) {
               if (value != null) {
-                setState(() {
-                  filter = value;
-                });
+                _filter.value = value;
               }
             },
             value: filter,
@@ -85,89 +92,49 @@ class CardSearchDelegate extends SearchDelegate<String> {
   }
 
   @override
-  Widget buildResults(BuildContext context) {
-    var localizations = AppLocalizations.of(context)!;
-
-    final results = cards.where((card) =>
-        (((card.name.toLowerCase().contains(query.toLowerCase())) ||
-                (chameleonTagToString(card.tag, localizations)
-                    .toLowerCase()
-                    .contains(query.toLowerCase()))) &&
-            ((filter == SearchFilter.all) ||
-                (filter == SearchFilter.hf &&
-                    chameleonTagToFrequency(card.tag) == TagFrequency.hf) ||
-                (filter == SearchFilter.lf &&
-                    chameleonTagToFrequency(card.tag) == TagFrequency.lf))));
-
-    return ListView.builder(
-      itemCount: results.length,
-      itemBuilder: (BuildContext context, int index) {
-        final card = results.elementAt(index);
-        return Column(
-          children: [
-            ElevatedButton(
-              onPressed: () {
-                // Set card here
-                Navigator.pop(context);
-              },
-              child: ListTile(
-                leading: Icon(
-                    (chameleonTagToFrequency(card.tag) == TagFrequency.hf)
-                        ? Icons.credit_card
-                        : Icons.wifi,
-                    color: card.color),
-                title: Text(
-                  card.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  chameleonTagToString(card.tag, localizations),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-        );
-      },
-    );
-  }
+  Widget buildResults(BuildContext context) => buildSuggestions(context);
 
   @override
   Widget buildSuggestions(BuildContext context) {
     var localizations = AppLocalizations.of(context)!;
+    final search = query.toLowerCase();
 
-    final results = cards.where((card) =>
-        (((card.name.toLowerCase().contains(query.toLowerCase())) ||
-                (chameleonTagToString(card.tag, localizations)
-                    .toLowerCase()
-                    .contains(query.toLowerCase()))) &&
-            ((filter == SearchFilter.all) ||
-                (filter == SearchFilter.hf &&
-                    chameleonTagToFrequency(card.tag) == TagFrequency.hf) ||
-                (filter == SearchFilter.lf &&
-                    chameleonTagToFrequency(card.tag) == TagFrequency.lf))));
+    return ValueListenableBuilder(
+      valueListenable: _filter,
+      builder: (context, filter, _) {
+        final results = cards.where((card) {
+          final frequency = chameleonTagToFrequency(card.tag);
+          return switch (filter) {
+                SearchFilter.all => true,
+                SearchFilter.hf => frequency == TagFrequency.hf,
+                SearchFilter.lf => frequency == TagFrequency.lf,
+              } &&
+              (card.name.toLowerCase().contains(search) ||
+                  chameleonTagToString(
+                    card.tag,
+                    localizations,
+                  ).toLowerCase().contains(search));
+        }).toList();
 
-    return ListView.builder(
-      itemCount: results.length,
-      itemBuilder: (BuildContext context, int index) {
-        final card = results.elementAt(index);
-        return ListTile(
-          leading: Icon(
-              (chameleonTagToFrequency(card.tag) == TagFrequency.hf)
-                  ? Icons.credit_card
-                  : Icons.wifi,
-              color: card.color),
-          title: Text(card.name),
-          subtitle: Text(
-            chameleonCardToString(card, localizations),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-          onTap: () async {
-            onTap(card, close, localizations);
+        return ListView.builder(
+          itemCount: results.length,
+          itemBuilder: (BuildContext context, int index) {
+            final card = results[index];
+            return ListTile(
+              leading: Icon(
+                (chameleonTagToFrequency(card.tag) == TagFrequency.hf)
+                    ? Icons.credit_card
+                    : Icons.wifi,
+                color: card.color,
+              ),
+              title: Text(card.name),
+              subtitle: Text(
+                chameleonCardToString(card, localizations),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => onTap(card, close, localizations),
+            );
           },
         );
       },

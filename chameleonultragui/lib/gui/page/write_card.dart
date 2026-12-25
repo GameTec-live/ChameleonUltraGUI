@@ -28,6 +28,7 @@ class WriteCardPageState extends State<WriteCardPage> {
   bool written = false;
   bool vanitySak = false;
   bool showVanitySak = false;
+  bool detecting = false;
   CardSave? card;
   AbstractWriteHelper? baseHelper;
   AbstractWriteHelper? helper;
@@ -38,14 +39,23 @@ class WriteCardPageState extends State<WriteCardPage> {
 
     tags.sort((a, b) => a.name.compareTo(b.name));
 
+    // Disconnecting removes this page but leaves the picker open, so it has to
+    // be closed without this page's context.
+    var navigator = Navigator.of(context);
+
     return showSearch<String>(
       context: context,
-      delegate: CardSearchDelegate(cards: tags, onTap: onTap),
+      delegate: CardSearchDelegate(
+          cards: tags,
+          onTap: (selectedCard, close, localizations) {
+            close(navigator.context, selectedCard.name);
+            if (mounted) onTap(selectedCard, localizations);
+          }),
     );
   }
 
-  Future<void> onTap(CardSave selectedCard, dynamic close,
-      AppLocalizations localizations) async {
+  // Doesn't use the reader: the card type is read when writing starts.
+  void onTap(CardSave selectedCard, AppLocalizations localizations) {
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);
 
     setState(() {
@@ -62,23 +72,55 @@ class WriteCardPageState extends State<WriteCardPage> {
         helper = baseHelper!.getAvailableMethods()[0];
       });
     }
+  }
 
-    await helper?.getCardType();
-
-    if (!mounted) return;
-    close(context, selectedCard.name);
+  Future<void> ensureReaderMode() async {
+    var communicator = context.read<ChameleonGUIState>().communicator!;
+    if (!await communicator.isReaderDeviceMode()) {
+      await communicator.setReaderDeviceMode(true);
+    }
   }
 
   Future<void> detectMagicType() async {
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);
     var scaffoldMessenger = ScaffoldMessenger.of(context);
     var localizations = AppLocalizations.of(context)!;
+    setState(() {
+      detecting = true;
+    });
 
-    if (!await appState.communicator!.isReaderDeviceMode()) {
-      await appState.communicator!.setReaderDeviceMode(true);
+    try {
+      await _detectMagicType();
+    } catch (e) {
+      // e.g. the reader timed out or was disconnected
+      appState.log?.e("Failed to detect Magic card type: $e");
+      if (!mounted) return;
+      scaffoldMessenger.hideCurrentSnackBar();
+      scaffoldMessenger.showSnackBar(SnackBar(
+        content: Text('${localizations.error}: $e'),
+        action: SnackBarAction(
+          label: localizations.close,
+          onPressed: () {},
+        ),
+      ));
+    } finally {
+      if (mounted) {
+        setState(() {
+          detecting = false;
+        });
+      }
     }
+  }
+
+  Future<void> _detectMagicType() async {
+    var appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    var scaffoldMessenger = ScaffoldMessenger.of(context);
+    var localizations = AppLocalizations.of(context)!;
+
+    await ensureReaderMode();
 
     for (final magicHelper in baseHelper!.getAvailableMethods()) {
+      if (!mounted) return; // left the page, stop probing
       if (await magicHelper.isMagic(card)) {
         setState(() {
           helper = magicHelper;
@@ -89,8 +131,9 @@ class WriteCardPageState extends State<WriteCardPage> {
         } catch (_) {
           await helper?.getCardType();
         }
+        if (!mounted) return;
 
-        appState.log!.i("Detected Magic card type: ${magicHelper.name}");
+        appState.log?.i("Detected Magic card type: ${magicHelper.name}");
         scaffoldMessenger.hideCurrentSnackBar();
         var snackBar = SnackBar(
           content: Text(
@@ -106,6 +149,7 @@ class WriteCardPageState extends State<WriteCardPage> {
       }
     }
 
+    if (!mounted) return;
     var snackBar = SnackBar(
       content: Text(localizations.failed_to_detect_magic_card_type),
       action: SnackBarAction(
@@ -142,7 +186,6 @@ class WriteCardPageState extends State<WriteCardPage> {
   }
 
   Future<void> _writeCard() async {
-    var appState = Provider.of<ChameleonGUIState>(context, listen: false);
     var scaffoldMessenger = ScaffoldMessenger.of(context);
     var localizations = AppLocalizations.of(context)!;
     SnackBar snackBar;
@@ -150,9 +193,7 @@ class WriteCardPageState extends State<WriteCardPage> {
     updateProgress(0);
 
     try {
-      if (!await appState.communicator!.isReaderDeviceMode()) {
-        await appState.communicator!.setReaderDeviceMode(true);
-      }
+      await ensureReaderMode();
 
       if (helper is BaseMifareClassicWriteHelper) {
         (helper as BaseMifareClassicWriteHelper).vanitySak = vanitySak;
@@ -238,6 +279,8 @@ class WriteCardPageState extends State<WriteCardPage> {
       updateProgress(0);
 
       try {
+        await ensureReaderMode();
+
         // isCompatible is also false when there's no card, so say that instead
         if (helper is BaseMifareClassicWriteHelper &&
             await appState.communicator!.scan14443aTag() == null) {
@@ -322,7 +365,8 @@ class WriteCardPageState extends State<WriteCardPage> {
       if (step == 0 || step == 1) {
         widgets.add(TextButton(
           onPressed:
-              (step == 0 && card == null || step == 1 && baseHelper == null)
+              (step == 0 && card == null ||
+                      step == 1 && (baseHelper == null || detecting))
                   ? null
                   : onStepContinue,
           child: Text(localizations.next),
@@ -340,7 +384,7 @@ class WriteCardPageState extends State<WriteCardPage> {
 
       if (step != 0) {
         widgets.add(TextButton(
-          onPressed: onStepBack,
+          onPressed: detecting ? null : onStepBack,
           child: Text(localizations.back),
         ));
       }
@@ -456,12 +500,16 @@ class WriteCardPageState extends State<WriteCardPage> {
                             const SizedBox(width: 8),
                             if (baseHelper!.autoDetect)
                               TextButton(
-                                onPressed: () async {
-                                  await detectMagicType();
-                                },
+                                onPressed: detecting ? null : detectMagicType,
                                 child:
                                     Text(localizations.auto_detect_magic_card),
-                              )
+                              ),
+                            if (detecting)
+                              const SizedBox.square(
+                                dimension: 20,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
+                              ),
                           ])
                     : Text(localizations.writing_is_not_yet_supported),
               ),

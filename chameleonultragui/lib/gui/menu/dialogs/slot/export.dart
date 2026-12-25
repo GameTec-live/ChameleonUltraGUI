@@ -93,8 +93,8 @@ class SlotExportMenuState extends State<SlotExportMenu> {
     return null;
   }
 
-  Future<void> onTap(
-      CardSave card, dynamic close, AppLocalizations localizations) async {
+  Future<void> onTap(CardSave card, void Function(BuildContext, String) close,
+      AppLocalizations localizations) async {
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);
     close(context, card.name);
 
