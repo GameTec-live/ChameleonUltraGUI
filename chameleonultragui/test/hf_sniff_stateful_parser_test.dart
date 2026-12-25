@@ -397,4 +397,29 @@ void main() {
     expect(dfAnnotated[3].label, contains('cascade to next level'));
     expect(dfAnnotated[4].label, 'PPS  PPS1=11');
   });
+
+  test('ISO-DEP blocks after RATS are not Ultralight commands until reselect', () {
+    final chained = [0x1B, 0x01, 0x90, 0x5A, 0x00, 0x00, 0x03, 0xAA, 0xBB];
+    final annotated = annotateHf14aSniffFrames([
+      _r2c([0xE0, 0x81, 0xAA, 0xBB]), // RATS, CID 1
+      _c2r([0x06, 0x75, 0x77, 0x81, 0x02, 0x80, 0xAA, 0xBB]), // ATS
+      _r2c(chained), // chained I-block with CID
+      _c2r([0xAB, 0x01, 0xAA, 0xBB]), // R(ACK) with CID
+      _r2c([0x52], bitLength: 7, rawBitLength: 7),
+      _r2c([0x1B, 0x11, 0x22, 0x33, 0x44, 0xAA, 0xBB]),
+    ]);
+
+    expect(annotated[2].label, isNot(contains('PWD_AUTH')));
+    expect(annotated[3].label, isNot(contains('PACK')));
+    expect(annotated[5].label, 'UL EV1 PWD_AUTH pwd=11 22 33 44');
+  });
+
+  test('summary does not count GET_VERSION as Classic authentication', () {
+    final summary = summarizeHf14aSniff([
+      _r2c([0x60, 0xF8, 0x32]),
+      _c2r([0x00, 0x04, 0x04, 0x02, 0x01, 0x00, 0x0F, 0x03, 0xAA, 0xBB]),
+    ]);
+
+    expect(summary.authRequests, isEmpty);
+  });
 }

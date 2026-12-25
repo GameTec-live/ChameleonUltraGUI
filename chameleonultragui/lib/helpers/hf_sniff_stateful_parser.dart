@@ -104,6 +104,10 @@ class HfParserContext {
   String? pendingAnticollLevel;
   int? totalPages;
 
+  /// Set by RATS until the card is halted or polled again. ISO-DEP block bytes such as
+  /// 0x1A and 0x1B then look like Ultralight commands, but cannot be any.
+  bool isoDep = false;
+
   void reset() {
     state = HfParserState.powerOff;
     uid = '';
@@ -119,6 +123,7 @@ class HfParserContext {
     pendingCounter = null;
     pendingAnticollLevel = null;
     totalPages = null;
+    isoDep = false;
   }
 
   @override
@@ -189,6 +194,7 @@ class StatefulHfParser {
       ctx.probableUltralightEv1 = false;
       ctx.pendingAnticollLevel = null;
       ctx.totalPages = null;
+      ctx.isoDep = false;
       return;
     }
 
@@ -241,9 +247,18 @@ class StatefulHfParser {
     // HLTA (50 00 with or without 2-byte CRC)
     if (_isHaltFrame(frame)) {
       ctx.state = HfParserState.halt;
+      ctx.isoDep = false;
       _clearAuthState();
       _clearPendingUlCommand();
       return;
+    }
+
+    // RATS (E0 + parameter byte, with or without 2-byte CRC)
+    if (!_authenticated &&
+        frame.isReaderToCard &&
+        (data.length == 2 || data.length == 4) &&
+        data[0] == 0xE0) {
+      ctx.isoDep = true;
     }
   }
 
@@ -446,7 +461,7 @@ class StatefulHfParser {
 
   String? _decodeUltralightReaderCommand(HfSniffFrame frame) {
     final data = frame.data;
-    if (data.isEmpty) return null;
+    if (data.isEmpty || ctx.isoDep) return null;
     final b0 = data[0];
 
     if (ctx.pendingUlCommand == PendingUltralightCommand.compatWrite &&

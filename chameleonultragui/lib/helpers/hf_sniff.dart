@@ -378,7 +378,8 @@ HfSniffSummary summarizeHf14aSniff(List<HfSniffFrame> frames) {
       }
     }
 
-    if ((b0 == 0x60 || b0 == 0x61) && data.length > 1) {
+    // Command and block, with or without CRC. GET_VERSION is 0x60 as well, but 1 or 3 bytes.
+    if ((b0 == 0x60 || b0 == 0x61) && (data.length == 2 || data.length == 4)) {
       authSeen = true;
       final keyType = b0 == 0x60 ? 'KeyA' : 'KeyB';
       final block = data[1];
