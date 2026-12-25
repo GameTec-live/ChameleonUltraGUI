@@ -1,5 +1,16 @@
 part of 'hf_sniff.dart';
 
+/// SELECT with a UID part. Longer frames that start with the same bytes are
+/// write data, not commands.
+bool _isSelectFrame(HfSniffFrame frame) {
+  final data = frame.data;
+  return frame.isReaderToCard &&
+      data.length >= 6 &&
+      data.length <= 9 &&
+      (data[0] == 0x93 || data[0] == 0x95 || data[0] == 0x97) &&
+      data[1] == 0x70;
+}
+
 /// Simple, testable HF (ISO14443-A) passive family inference function.
 /// Returns the inferred family name (empty string means unknown/not inferred).
 String inferHfCardFamily(List<HfSniffFrame> frames) {
@@ -32,6 +43,11 @@ String inferHfCardFamily(List<HfSniffFrame> frames) {
     }
 
     if (frame.isCardToReader &&
+        // Another command's 3-byte reply is no SAK. Card-only captures have
+        // no reader frame to check.
+        (i == 0 ||
+            frames[i - 1].isCardToReader ||
+            _isSelectFrame(frames[i - 1])) &&
         ((frame.bitLength == 8 && data.length == 1) ||
             (frame.bitLength == 24 && data.length == 3))) {
       // Skip intermediate cascade SAK (bit 2 set) so final SAK wins.
@@ -229,10 +245,7 @@ class StatefulHfParser {
     }
 
     // SELECT with UID
-    if (frame.isReaderToCard &&
-        data.length >= 6 &&
-        (data[0] == 0x93 || data[0] == 0x95 || data[0] == 0x97) &&
-        data[1] == 0x70) {
+    if (_isSelectFrame(frame)) {
       final level = data[0] == 0x93 ? 'CL1' : (data[0] == 0x95 ? 'CL2' : 'CL3');
       final uidPart = (data[2] == 0x88)
           ? data.sublist(3, 6)

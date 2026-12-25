@@ -422,4 +422,34 @@ void main() {
 
     expect(summary.authRequests, isEmpty);
   });
+
+  test('replies to other commands are not read as SAK', () {
+    expect(
+      inferHfCardFamily([
+        _r2c([0x52], bitLength: 7, rawBitLength: 7),
+        _c2r([0x44, 0x00]),
+        _r2c([0x95, 0x70, 0x55, 0x66, 0x77, 0x88, 0xCC, 0xAA, 0xBB]),
+        _c2r([0x00, 0xFE, 0x51]),
+        _r2c([0x39, 0x00, 0xAA, 0xBB]), // READ_CNT
+        _c2r([0x08, 0x00, 0x00]), // counter = 8, without CRC
+      ]),
+      'MIFARE Ultralight (family)',
+    );
+  });
+
+  test('write data that starts like SELECT keeps the selected card', () {
+    final parser = StatefulHfParser();
+    for (final frame in [
+      _r2c([0x52], bitLength: 7, rawBitLength: 7),
+      _c2r([0x04, 0x00]),
+      _r2c([0x93, 0x70, 0x11, 0x22, 0x33, 0x44, 0x44, 0xAA, 0xBB]),
+      _c2r([0x08, 0xB6, 0xDD]),
+      _r2c([0x93, 0x70, ...List.filled(16, 0)]), // 16 bytes + CRC
+    ]) {
+      parser.feedFrame(frame);
+    }
+
+    expect(parser.ctx.state, HfParserState.active);
+    expect(parser.ctx.uid.replaceAll(' ', ''), '11223344');
+  });
 }
