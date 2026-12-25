@@ -935,5 +935,8 @@
   "chameleon_changed": "The connected Chameleon changed. Open the firmware list again.",
   "firmware_update_source": "Firmware update source",
   "invalid_repository": "Enter a GitHub repository as owner/name",
-  "active_slot": "Active"
+  "active_slot": "Active",
+  "replace_slot_title": "Replace the card in this slot?",
+  "replace_slot_message": "Slot {slot} already holds {content}. Loading {card} overwrites it.",
+  "replace": "Replace"
 }

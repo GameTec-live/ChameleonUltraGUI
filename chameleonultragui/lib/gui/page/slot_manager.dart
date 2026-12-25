@@ -1,6 +1,7 @@
 import 'package:chameleonultragui/gui/component/active_slot_label.dart';
 import 'package:chameleonultragui/gui/component/card_list.dart';
 import 'package:chameleonultragui/gui/component/error_page.dart';
+import 'package:chameleonultragui/gui/menu/dialogs/slot/replace.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/slot/settings.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/general.dart';
@@ -127,9 +128,17 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       delegate: CardSearchDelegate(
           cards: tags,
           onTap: (CardSave card, void Function(BuildContext, String) close,
-              AppLocalizations localizations) {
+              AppLocalizations localizations) async {
             close(navigator.context, card.name);
-            if (mounted) onTap(card, localizations);
+            if (mounted &&
+                await confirmSlotReplace(this.context,
+                    slot: gridPosition,
+                    types: usedSlots[gridPosition],
+                    names: slotData[gridPosition],
+                    card: card) &&
+                mounted) {
+              onTap(card, localizations);
+            }
           }),
     );
   }

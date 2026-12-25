@@ -53,7 +53,7 @@ void main() {
 
   /// Opens Slot Manager and the card picker for the first slot, with a saved
   /// 32-block card.
-  Future<void> openPicker(WidgetTester tester) async {
+  Future<void> openPicker(WidgetTester tester, {SlotTypes? firstSlot}) async {
     SharedPreferences.setMockInitialValues({});
     final preferences = SharedPreferencesProvider();
     await preferences.load();
@@ -67,6 +67,8 @@ void main() {
       ),
     ]);
     device = _PausedDevice();
+    device.slotTypes[0] = firstSlot ?? SlotTypes();
+    device.slotNames[0] = SlotNames(hf: 'Office', lf: 'Garage');
     appRebuilds = 0;
     app = ChameleonGUIState(preferences)
       ..communicator = device
@@ -155,6 +157,49 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
     expect(device.names, contains(ChameleonCommand.saveSlotNicks));
     expect(appRebuilds, 1);
+  });
+
+  testWidgets('replacing a card of the same frequency needs a confirmation', (
+    tester,
+  ) async {
+    await openPicker(tester, firstSlot: SlotTypes(hf: TagType.ntag215));
+    await tester.tap(find.text('Door'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Slot 1 already holds Office (NTAG215). Loading Door overwrites it.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(device.names, isNot(contains(ChameleonCommand.setSlotTagType)));
+
+    await tester.tap(find.text('Slot 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Door'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(device.names, contains(ChameleonCommand.setSlotTagType));
+    device.release();
+    await tester.pump();
+    device.release();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a card of the other frequency is loaded without asking', (
+    tester,
+  ) async {
+    await openPicker(tester, firstSlot: SlotTypes(lf: TagType.em410X));
+    await tester.tap(find.text('Door'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Replace'), findsNothing);
+    expect(device.names, contains(ChameleonCommand.setSlotTagType));
   });
 
   testWidgets('a failed upload ends the progress and shows the error', (
