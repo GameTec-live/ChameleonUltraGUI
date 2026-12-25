@@ -157,19 +157,37 @@ void main() {
     testWidgets('odd digit counts are accepted (insert mode: $insertMode)', (
       tester,
     ) async {
-      await _open(tester, TagType.mifare1K, _classic(64));
+      final data = _classic(64)..[0] = _block(0, 2);
+      await _open(tester, TagType.mifare1K, data);
       final state = _state(tester)..isInsertMode = insertMode;
 
-      // Splitting the first line within a byte leaves two odd lines.
-      await _type(tester, 0, 4, '\n');
+      await _type(tester, 0, 5, 'A');
+      await _type(tester, 0, 7, ' ');
       expect(tester.takeException(), isNull);
-      expect(state.controllers[0].text, startsWith('00 0\n00 00'));
+      expect(state.controllers[0].text, startsWith('00 00 A\n01 01'));
 
-      await _type(tester, 0, 4, 'A');
-      await _type(tester, 0, 5, 'B');
-      await _type(tester, 0, 7, 'CDE');
-      expect(tester.takeException(), isNull);
-      expect(state.controllers[0].text, startsWith('00 0A BC DE\n00 00'));
+      await _type(tester, 0, 7, 'BCD');
+      expect(state.controllers[0].text, startsWith('00 00 AB CD\n01 01'));
+    });
+
+    testWidgets('edits never add lines (insert mode: $insertMode)', (
+      tester,
+    ) async {
+      await _open(tester, TagType.mifare1K, _classic(64));
+      final controller = (_state(
+        tester,
+      )..isInsertMode = insertMode).controllers[0];
+
+      // Pasting several lines fills the current one.
+      final line = List.filled(16, 'AA').join(' ');
+      await _type(tester, 0, 0, '$line\n$line');
+      final pasted = controller.text;
+      expect(pasted.split('\n'), hasLength(4));
+      expect(pasted, startsWith('$line\n01 01'));
+
+      await _type(tester, 0, 4, '\n');
+      expect(controller.text, pasted);
+      expect(controller.selection.baseOffset, 4);
     });
   }
 

@@ -138,11 +138,15 @@ class DumpEditorState extends State<DumpEditor> {
 
   TextEditingValue _handleTextInput(
       TextEditingValue oldValue, TextEditingValue newValue) {
-    if (isInsertMode) {
-      return _handleInsertMode(oldValue, newValue);
-    } else {
-      return _handleOverwriteMode(oldValue, newValue);
-    }
+    final result = isInsertMode
+        ? _handleInsertMode(oldValue, newValue)
+        : _handleOverwriteMode(oldValue, newValue);
+
+    // Every line is one block, so ignore edits that add lines, such as Enter.
+    return '\n'.allMatches(result.text).length ==
+            '\n'.allMatches(oldValue.text).length
+        ? result
+        : oldValue;
   }
 
   TextEditingValue _handleInsertMode(
