@@ -23,7 +23,8 @@ mtime and size, like wsgidav, can miss same-size rewrites within a second).
 
 - **Data model.** Every card, folder, dictionary, plugin and synced setting is
   one record. Conflicts resolve per record, last writer wins by hybrid logical
-  clock. Deletions are tombstones.
+  clock. Deletions are tombstones. Records an app version does not know are
+  left alone; it pulls them again once an update supports them.
 - **Keys.** A random *vault key* encrypts records (XChaCha20-Poly1305). It is
   wrapped (X25519) once per member: every device has its own key pair, and
   the 24-word recovery phrase derives one more "recovery" key pair. The

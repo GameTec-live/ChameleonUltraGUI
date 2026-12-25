@@ -18,6 +18,9 @@ class MemorySource implements SyncSource {
   };
 
   @override
+  bool supports(String collection, String id) => true;
+
+  @override
   void write(String collection, String id, String? json) {
     final items = data.putIfAbsent(collection, () => {});
     json == null ? items.remove(id) : items[id] = json;

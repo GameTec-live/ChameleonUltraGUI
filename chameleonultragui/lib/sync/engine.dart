@@ -11,7 +11,7 @@ import 'local_source.dart';
 
 /// Local bookkeeping for one record (`collection/id`).
 class RecordMeta {
-  /// Hash of the local JSON; empty for tombstones.
+  /// Hash of the local JSON; empty for tombstones and [unapplied] records.
   String hash;
 
   /// HLC of the last change; the higher one wins a conflict.
@@ -33,6 +33,18 @@ class RecordMeta {
     this.deleted = false,
     this.label = '',
   });
+
+  /// The vault has (or had) this record, but its value was never stored here
+  /// because this app version did not know it. It must not be scanned: that it
+  /// is missing locally says nothing. The time sorts before any other, so the
+  /// record is applied when it is pulled again.
+  RecordMeta.unapplied({required this.version, required this.label})
+    : hash = '',
+      time = Hlc.zero,
+      dirty = false,
+      deleted = false;
+
+  bool get unapplied => hash.isEmpty && !deleted;
 
   factory RecordMeta.fromJson(Map<String, dynamic> json) => RecordMeta(
     hash: json['h'] as String,
@@ -129,6 +141,26 @@ class SyncEngine {
     for (final meta in ledger.records.values) {
       hlc.observe(meta.time);
     }
+    _resetUnapplied();
+  }
+
+  /// Finds the records this app version cannot store, and pulls the vault
+  /// again if an update made some of them storable. Older engines took such
+  /// records for applied or deleted; those entries are corrected here. Save
+  /// the ledger before syncing: once part of a collection is stored, the rest
+  /// looks deleted to an uncorrected ledger.
+  void _resetUnapplied() {
+    if (ledger.records.isEmpty) return;
+    final snapshot = source.read();
+    ledger.records.updateAll((key, meta) {
+      final [collection, id] = _split(key);
+      final supported = source.supports(collection, id);
+      if (!meta.unapplied && supported && snapshot.containsKey(collection)) {
+        return meta;
+      }
+      if (supported) ledger.cursor = '';
+      return RecordMeta.unapplied(version: meta.version, label: meta.label);
+    });
   }
 
   static String _hash(String json) =>
@@ -157,7 +189,7 @@ class SyncEngine {
             dirty: true,
             label: _label(collection, id, json),
           );
-        } else if (meta.deleted || meta.hash != hash) {
+        } else if (!meta.unapplied && (meta.deleted || meta.hash != hash)) {
           meta
             ..hash = hash
             ..time = hlc.next()
@@ -168,6 +200,7 @@ class SyncEngine {
       }
     }
     for (final MapEntry(:key, value: meta) in ledger.records.entries) {
+      if (meta.unapplied) continue;
       final [collection, id] = _split(key);
       final items = snapshot[collection];
       if (items != null && !meta.deleted && !items.containsKey(id)) {
@@ -306,6 +339,13 @@ class SyncEngine {
     hlc.observe(time);
 
     final name = '$collection/$id';
+    if (!source.supports(collection, id)) {
+      ledger.records[name] = RecordMeta.unapplied(
+        version: record.version,
+        label: id,
+      );
+      return;
+    }
     final meta = metas[name] ?? ledger.records[name];
     final hash = value == null ? '' : _hash(value);
     if (meta != null) {
@@ -424,11 +464,12 @@ class SyncEngine {
       ..label = value == null ? meta.label : _label(collection, id, value);
   }
 
-  /// User-visible records, most recently changed first.
+  /// User-visible records, most recently changed first. Without unapplied
+  /// ones: this app version could not restore them.
   List<(String, String, RecordMeta)> recent({int limit = 100}) {
     final entries = [
       for (final MapEntry(:key, value: meta) in ledger.records.entries)
-        if (!internalCollections.contains(_split(key).first))
+        if (!meta.unapplied && !internalCollections.contains(_split(key).first))
           (_split(key).first, _split(key).last, meta),
     ]..sort((a, b) => b.$3.time.compareTo(a.$3.time));
     return entries.take(limit).toList();

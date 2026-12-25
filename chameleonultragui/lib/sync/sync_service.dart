@@ -165,6 +165,8 @@ class SyncService extends ChangeNotifier {
           : SyncLedger.fromJson(jsonDecode(ledgerJson)),
       onApplied: _saveLedger,
     );
+    // The engine may have corrected it; that must be stored before any pull.
+    _saveLedger();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     status = SyncStatus.idle;
     notifyListeners();

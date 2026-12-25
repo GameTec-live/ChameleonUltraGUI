@@ -6,7 +6,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Values are the exact strings the app persists, so every device hashes and
 /// stores byte-identical data.
 abstract interface class SyncSource {
+  /// Leaves out collections that were never stored on this device; one the
+  /// user emptied is an empty map. The engine deletes what is missing from a
+  /// present collection everywhere, but fetches an absent one again.
   Map<String, Map<String, String>> read();
+
+  /// Whether this app version can store the record. If not, [write] ignores
+  /// it and the engine leaves it alone until an update supports it.
+  bool supports(String collection, String id);
 
   /// Inserts, replaces or (with `null`) deletes one record.
   void write(String collection, String id, String? json);
@@ -18,6 +25,11 @@ abstract interface class SyncSource {
 
 /// Settings that follow the user across devices. Everything else (sidebar
 /// state, debug flags, logs, sync secrets) stays local.
+///
+/// Do not add to this set while builds without [SyncSource.supports] are in
+/// use: they delete settings they do not know on every device. They leave
+/// unknown collections alone, so use a new collection, stored under a
+/// preference those builds never wrote (see [SyncSource.read]).
 const syncedSettings = {
   'app_theme',
   'app_theme_color',
@@ -62,10 +74,11 @@ class PreferencesSource implements SyncSource {
     return {
       for (final MapEntry(key: collection, value: pref)
           in _listCollections.entries)
-        collection: {
-          for (final json in _prefs.getStringList(pref) ?? <String>[])
-            if (_id(json) case final id? when id.isNotEmpty) id: json,
-        },
+        if (_prefs.getStringList(pref) case final items?)
+          collection: {
+            for (final json in items)
+              if (_id(json) case final id? when id.isNotEmpty) id: json,
+          },
       'settings': {
         for (final key in syncedSettings)
           if (_prefs.get(key) case final value?) key: jsonEncode(value),
@@ -75,6 +88,12 @@ class PreferencesSource implements SyncSource {
             .cast<String, String>(),
     };
   }
+
+  @override
+  bool supports(String collection, String id) => collection == 'settings'
+      ? syncedSettings.contains(id)
+      : _listCollections.containsKey(collection) ||
+            internalCollections.contains(collection);
 
   @override
   void write(String collection, String id, String? json) => writeAll({
@@ -92,7 +111,7 @@ class PreferencesSource implements SyncSource {
         updates[pref] = _updatedList(pref, records);
       } else if (collection == 'settings') {
         for (final MapEntry(key: id, value: json) in records.entries) {
-          if (!syncedSettings.contains(id)) continue;
+          if (!supports(collection, id)) continue;
           updates[id] = json == null ? null : jsonDecode(json);
         }
       } else if (internalCollections.contains(collection)) {

@@ -169,6 +169,21 @@ void main() {
       expect(service.status, SyncStatus.idle);
       expect(prefs.writes, isEmpty);
     });
+
+    test('a collection new to this app version is pulled, after the ledger '
+        'was corrected', () async {
+      final updated = RecordingPreferences({...prefs.values}..remove('cards'));
+      final restarted = SyncService(updated)..start();
+      addTearDown(restarted.dispose);
+      await restarted.syncNow();
+      expect(restarted.status, SyncStatus.idle);
+      expect(updated.getStringList('cards'), prefs.getStringList('cards'));
+      final writes = [for (final (key, _) in updated.writes) key];
+      expect(
+        writes.indexOf('sync_ledger_v1'),
+        inExclusiveRange(-1, writes.indexOf('cards')),
+      );
+    });
   });
 
   test('a sync server that does not answer times out', () async {
