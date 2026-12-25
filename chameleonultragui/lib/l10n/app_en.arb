@@ -921,6 +921,8 @@
   "merge_dictionaries": "Merge selected dictionaries",
   "clear_search": "Clear search",
   "scan_for_devices": "Scan for devices",
+  "no_chameleon_found": "No Chameleon found. Make sure it is connected and turned on, then scan again.",
+  "connection_failed": "Could not connect to {port}. Make sure the device is turned on and not used by another app.",
   "toggle_flashlight": "Toggle flashlight",
   "previous_slot": "Previous slot",
   "next_slot": "Next slot",

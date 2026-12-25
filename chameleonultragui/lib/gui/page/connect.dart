@@ -30,10 +30,10 @@ class _ConnectPageState extends State<ConnectPage> {
   List<Chameleon> _devices = [];
   Timer? _scanTimer;
   Object? _error;
-  bool _isLoading = true;
-  bool _initialScanCompleted = false;
+  bool _isLoading = true; // The first scan or one the user asked for
   bool _scanInProgress = false;
   bool _connectionInProgress = false;
+  bool _manualConnectOpen = false;
   bool _showedPermissionsSnackbar = false;
   dynamic _lastAutoConnectAttemptPort;
 
@@ -71,15 +71,6 @@ class _ConnectPageState extends State<ConnectPage> {
     }
 
     return output;
-  }
-
-  dynamic _firstConnectablePort(List<Chameleon> devices) {
-    for (final device in devices) {
-      if (!device.dfu) {
-        return device.port;
-      }
-    }
-    return null;
   }
 
   void _scheduleNextScan() {
@@ -134,19 +125,25 @@ class _ConnectPageState extends State<ConnectPage> {
 
   Future<void> _scanNow({bool manual = false}) async {
     final appState = _appState;
-    if (_scanInProgress || !_shouldScan(appState)) {
+    if (!_shouldScan(appState)) {
+      return;
+    }
+
+    // Also when a scan is already running, so that the button always reacts.
+    // Automatic scans keep the error until one succeeds.
+    if (manual) {
+      setState(() {
+        _error = null;
+        _isLoading = true;
+      });
+    }
+
+    if (_scanInProgress) {
       return;
     }
 
     _scanTimer?.cancel();
-
-    setState(() {
-      _scanInProgress = true;
-      _error = null;
-      if (!_initialScanCompleted || manual) {
-        _isLoading = true;
-      }
-    });
+    _scanInProgress = true;
 
     try {
       final devices = _normalizeDevices(
@@ -159,15 +156,16 @@ class _ConnectPageState extends State<ConnectPage> {
         devices.map((device) => device.port),
       );
 
-      final firstConnectablePort = _firstConnectablePort(devices);
-      if (firstConnectablePort != _lastAutoConnectAttemptPort) {
+      // Try a failed device again only after it was gone.
+      if (!devices.any(
+        (device) => !device.dfu && device.port == _lastAutoConnectAttemptPort,
+      )) {
         _lastAutoConnectAttemptPort = null;
       }
 
       setState(() {
         _devices = devices;
-        _isLoading = false;
-        _initialScanCompleted = true;
+        _error = null;
       });
 
       _showPermissionsWarningIfNeeded(devices);
@@ -179,13 +177,13 @@ class _ConnectPageState extends State<ConnectPage> {
       }
 
       setState(() {
+        _devices = [];
         _error = error;
-        _isLoading = false;
-        _initialScanCompleted = true;
       });
     } finally {
       if (mounted) {
         setState(() {
+          _isLoading = false;
           _scanInProgress = false;
         });
         _scheduleNextScan();
@@ -196,6 +194,7 @@ class _ConnectPageState extends State<ConnectPage> {
   Future<void> _maybeAutoConnect(List<Chameleon> devices) async {
     final appState = _appState;
     if (!_shouldScan(appState) ||
+        _manualConnectOpen ||
         !appState.sharedPreferencesProvider.getAutoConnectFirstFoundDevice()) {
       return;
     }
@@ -238,50 +237,85 @@ class _ConnectPageState extends State<ConnectPage> {
       return;
     }
 
-    _scanTimer?.cancel();
-    if (mounted) {
-      setState(() {
-        _connectionInProgress = true;
-      });
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    final localizations = AppLocalizations.of(context)!;
+
+    if (chameleonDevice.type == ConnectionType.ble) {
+      appState.connector!.pendingConnection = true;
+      appState.changesMade();
     }
 
+    if (await _connectToPort(chameleonDevice.port)) {
+      return;
+    }
+
+    // The pending page replaces this one during a BLE connection, and the new
+    // connect page starts auto connect over: don't report every attempt.
+    if (fromAutoConnect && !mounted) {
+      return;
+    }
+
+    scaffoldMessenger.hideCurrentSnackBar();
+    scaffoldMessenger.showSnackBar(
+      SnackBar(
+        content: Text(localizations.connection_failed(chameleonDevice.port)),
+      ),
+    );
+  }
+
+  /// Connects to [port] for the device tiles, auto connect and the manual
+  /// connect dialog. If that fails, returns false and leaves the connector
+  /// disconnected, so the next attempt starts clean.
+  Future<bool> _connectToPort(String port) async {
+    final appState = _appState;
+    final connector = appState.connector!;
+    var connected = false;
+
+    _scanTimer?.cancel();
+    setState(() {
+      _connectionInProgress = true;
+    });
+
     try {
-      if (chameleonDevice.type == ConnectionType.ble) {
-        appState.connector!.pendingConnection = true;
-        appState.changesMade();
-      }
-
-      final connected =
-          await appState.connector!.connectSpecificDevice(chameleonDevice.port);
+      connected = await connector.connectSpecificDevice(port);
       if (connected) {
-        appState.connector!.pendingConnection = false;
-        appState.clearAutoReconnectSuppression(chameleonDevice.port);
-        appState.communicator =
-            ChameleonCommunicator(appState.log!, port: appState.connector);
-      } else {
-        appState.connector!.pendingConnection = false;
+        appState.clearAutoReconnectSuppression(port);
+        appState.communicator = ChameleonCommunicator(
+          appState.log!,
+          port: connector,
+        );
       }
-
-      appState.changesMade();
-    } catch (error) {
-      appState.connector!.pendingConnection = false;
-      appState.changesMade();
-      if (mounted) {
-        setState(() {
-          _error = error;
-        });
-      }
+    } catch (error, stackTrace) {
+      appState.log!.e(
+        'Could not connect to $port',
+        error: error,
+        stackTrace: stackTrace,
+      );
     } finally {
+      if (!connected) {
+        await connector.performDisconnect();
+      }
+      connector.pendingConnection = false;
+      appState.changesMade();
+
       if (mounted) {
         setState(() {
           _connectionInProgress = false;
         });
-      }
-
-      if (!appState.connector!.connected) {
         _scheduleNextScan();
       }
     }
+
+    return connected;
+  }
+
+  Future<void> _showManualConnect() async {
+    _manualConnectOpen = true;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => ManualConnect(onConnect: _connectToPort),
+    );
+    _manualConnectOpen = false;
   }
 
   void _showDfuDialog(Chameleon chameleonDevice) {
@@ -341,8 +375,8 @@ class _ConnectPageState extends State<ConnectPage> {
   Widget _buildDeviceGrid(AppLocalizations localizations) {
     return GridView(
       padding: const EdgeInsets.all(20),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 300,
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
         childAspectRatio: 1,
@@ -418,19 +452,42 @@ class _ConnectPageState extends State<ConnectPage> {
     );
   }
 
+  Widget _buildContent(AppLocalizations localizations) {
+    if (_devices.isNotEmpty) {
+      return _buildDeviceGrid(localizations);
+    }
+
+    if (_isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            _error != null
+                ? ErrorPage(errorMessage: _error.toString())
+                : Text(
+                    localizations.no_chameleon_found,
+                    textAlign: TextAlign.center,
+                  ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: () => _scanNow(manual: true),
+              icon: const Icon(Icons.refresh),
+              label: Text(localizations.scan_for_devices),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<ChameleonGUIState>();
     final localizations = AppLocalizations.of(context)!;
-
-    if (_error != null) {
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(localizations.connect),
-        ),
-        body: ErrorPage(errorMessage: _error.toString()),
-      );
-    }
 
     return Scaffold(
       appBar: AppBar(
@@ -448,11 +505,7 @@ class _ConnectPageState extends State<ConnectPage> {
                 icon: const Icon(Icons.refresh),
               ),
             ),
-            Expanded(
-              child: (_isLoading && !_initialScanCompleted)
-                  ? const Center(child: CircularProgressIndicator())
-                  : _buildDeviceGrid(localizations),
-            ),
+            Expanded(child: _buildContent(localizations)),
             if (appState.connector!.isManualConnectionSupported())
               Align(
                 alignment: Alignment.bottomRight,
@@ -463,11 +516,9 @@ class _ConnectPageState extends State<ConnectPage> {
                       padding: const EdgeInsets.all(8.0),
                       child: IconButton(
                         tooltip: localizations.connect_manually,
-                        onPressed: () => showDialog<String>(
-                          context: context,
-                          builder: (BuildContext dialogContext) =>
-                              const ManualConnect(),
-                        ),
+                        onPressed: _connectionInProgress
+                            ? null
+                            : _showManualConnect,
                         icon: const Icon(Icons.add),
                       ),
                     ),

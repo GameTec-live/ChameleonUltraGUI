@@ -1,26 +1,53 @@
-import 'package:chameleonultragui/bridge/chameleon.dart';
-import 'package:chameleonultragui/connector/serial_abstract.dart';
-import 'package:chameleonultragui/main.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 // Localizations
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 
+/// Asks for a port and stays open until [onConnect] succeeds for it.
 class ManualConnect extends StatefulWidget {
-  const ManualConnect({super.key});
+  const ManualConnect({super.key, required this.onConnect});
+
+  final Future<bool> Function(String port) onConnect;
 
   @override
   State<ManualConnect> createState() => ManualConnectState();
 }
 
 class ManualConnectState extends State<ManualConnect> {
-  TextEditingController portController = TextEditingController();
-  ChameleonDevice type = ChameleonDevice.ultra;
+  final TextEditingController portController = TextEditingController();
+  bool _connecting = false;
+  bool _failed = false;
+
+  @override
+  void dispose() {
+    portController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connect() async {
+    setState(() {
+      _connecting = true;
+      _failed = false;
+    });
+
+    final connected = await widget.onConnect(portController.text);
+    if (!mounted) {
+      return;
+    }
+
+    if (connected) {
+      Navigator.of(context).pop();
+      return;
+    }
+
+    setState(() {
+      _connecting = false;
+      _failed = true;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    var appState = context.watch<ChameleonGUIState>();
     var localizations = AppLocalizations.of(context)!;
 
     return AlertDialog(
@@ -30,9 +57,15 @@ class ManualConnectState extends State<ManualConnect> {
         children: [
           TextField(
             controller: portController,
+            enabled: !_connecting,
+            onChanged: (_) => setState(() => _failed = false),
             decoration: InputDecoration(
               labelText: localizations.port,
               hintText: localizations.port_hint,
+              errorText: _failed
+                  ? localizations.connection_failed(portController.text)
+                  : null,
+              errorMaxLines: 5,
             ),
           ),
         ],
@@ -45,21 +78,11 @@ class ManualConnectState extends State<ManualConnect> {
           child: Text(localizations.cancel),
         ),
         TextButton(
-          onPressed: () async {
-            Navigator.of(context).pop();
-            if (portController.text.isEmpty) {
-              return;
-            }
-
-            await appState.connector!
-                .connectSpecificDevice(portController.text);
-            appState.communicator =
-                ChameleonCommunicator(appState.log!, port: appState.connector);
-            appState.connector!.pendingConnection = false;
-            appState.changesMade();
-          },
+          onPressed: _connecting || portController.text.isEmpty
+              ? null
+              : _connect,
           child: Text(localizations.connect),
-        )
+        ),
       ],
     );
   }
