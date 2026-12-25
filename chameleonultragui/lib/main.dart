@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/connector/serial_abstract.dart';
@@ -6,10 +7,12 @@ import 'package:chameleonultragui/connector/serial_ble.dart';
 import 'package:chameleonultragui/connector/serial_emulator.dart';
 import 'package:chameleonultragui/connector/serial_macos.dart';
 import 'package:chameleonultragui/gui/page/tools.dart';
+import 'package:chameleonultragui/gui/page/plugins.dart';
 import 'package:chameleonultragui/helpers/font.dart';
 import 'package:chameleonultragui/helpers/general.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:app_links/app_links.dart';
 import 'package:provider/provider.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -36,25 +39,35 @@ import 'package:chameleonultragui/sharedprefsprovider.dart';
 // Logger
 import 'package:logger/logger.dart';
 
+import 'package:chameleonultragui/plugins/store.dart';
+import 'package:chameleonultragui/sync/sync_service.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final sharedPreferencesProvider = SharedPreferencesProvider();
   await sharedPreferencesProvider.load();
-  runApp(ChameleonGUI(sharedPreferencesProvider));
+  final sync = SyncService(sharedPreferencesProvider.preferences);
+  sharedPreferencesProvider.onLocalChange = sync.localChanged;
+  sync.start();
+  runApp(ChameleonGUI(sharedPreferencesProvider, sync));
 }
 
 class ChameleonGUI extends StatelessWidget {
   // Root Widget
   final SharedPreferencesProvider _sharedPreferencesProvider;
-  const ChameleonGUI(this._sharedPreferencesProvider, {super.key});
+  final SyncService _sync;
+  const ChameleonGUI(this._sharedPreferencesProvider, this._sync, {super.key});
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: _sharedPreferencesProvider),
+        ChangeNotifierProvider.value(value: _sync),
         ChangeNotifierProvider(
-          create: (context) => ChameleonGUIState(_sharedPreferencesProvider),
+          create: (context) => ChameleonGUIState(_sharedPreferencesProvider)
+            // Remote data changed settings, cards, ...: rebuild everything.
+            ..watchSync(_sync),
         ),
       ],
       child: MainPage(sharedPreferencesProvider: _sharedPreferencesProvider),
@@ -76,6 +89,7 @@ class ChameleonGUIState extends ChangeNotifier {
 
   bool devMode = false;
   double? progress; // DFU
+  bool writeInProgress = false; // Card write running on the write page
 
   // Flashing easter egg
   bool easterEgg = false;
@@ -86,6 +100,13 @@ class ChameleonGUIState extends ChangeNotifier {
 
   void changesMade() {
     notifyListeners();
+  }
+
+  void watchSync(SyncService sync) {
+    sync.onRemoteChange = (collections) {
+      if (collections.contains('plugins')) PluginStore.remoteChanges.value++;
+      changesMade();
+    };
   }
 
   void onConnectorStateChanged() {
@@ -149,11 +170,84 @@ class MainPage extends StatefulWidget {
 class _MainPageState extends State<MainPage> {
   var selectedIndex = 0;
 
+  // Both URL schemes share the same host-to-page mapping.
+  static const _deepLinkSchemes = {'chameleonultra', 'cugui'};
+
+  final AppLinks _appLinks = AppLinks();
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  StreamSubscription<Uri>? _linkSubscription;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance
         .addPostFrameCallback((_) => updateNavigationRailWidth(context));
+    // uriLinkStream also replays the link that launched the app (cold start),
+    // so getInitialLink() is not needed and would deliver that link twice.
+    _linkSubscription = _appLinks.uriLinkStream.listen(
+      _handleDeepLink,
+      onError: _onDeepLinkError,
+    );
+  }
+
+  void _onDeepLinkError(Object error, StackTrace stackTrace) {
+    final log = mounted
+        ? Provider.of<ChameleonGUIState>(context, listen: false).log
+        : null;
+    if (log != null) {
+      log.e('Deep link error', error: error, stackTrace: stackTrace);
+    } else {
+      debugPrint('Deep link error: $error');
+    }
+  }
+
+  void _handleDeepLink(Uri uri) {
+    if (!mounted || !_deepLinkSchemes.contains(uri.scheme)) {
+      return;
+    }
+    // chameleonultra://<action>[?param=value] or cugui://<action>[?param=value]
+    final target = switch (uri.host.toLowerCase()) {
+      'home' || 'connect' => 0,
+      'slots' || 'slot-manager' => 1,
+      'cards' || 'saved-cards' => 2,
+      'read' => 3,
+      'write' => 4,
+      'tools' => 5,
+      'plugins' => 6,
+      'settings' => 7,
+      _ => -1,
+    };
+    if (target < 0) {
+      return;
+    }
+    // A sub-page or dialog is open on top of the main page, or the page is
+    // writing a card: switching pages would dispose it, so ignore the link.
+    final appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    if (appState.writeInProgress ||
+        (_navigatorKey.currentState?.canPop() ?? false)) {
+      final log = appState.log;
+      if (log != null) {
+        log.i('Deep link ignored, a write, sub-page or dialog is active: $uri');
+      } else {
+        debugPrint(
+          'Deep link ignored, a write, sub-page or dialog is active: $uri',
+        );
+      }
+      return;
+    }
+    // Pages 1, 3 and 4 need a connected device; build() already falls back
+    // to the connect page when the device is offline.
+    if (selectedIndex != target) {
+      setState(() {
+        selectedIndex = target;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _linkSubscription?.cancel();
+    super.dispose();
   }
 
   @override
@@ -226,8 +320,14 @@ class _MainPageState extends State<MainPage> {
         selectedIndex != 2 &&
         selectedIndex != 5 &&
         selectedIndex != 6 &&
-        selectedIndex != 7) {
-      // If not connected, and not on home, tools, settings or dev page, go to home page
+        selectedIndex != 7 &&
+        selectedIndex != 8) {
+      // Offline pages remain available without a device.
+      selectedIndex = 0;
+    }
+    if (appState.connector!.connected && appState.connector!.isDFU) {
+      // The rail is hidden in DFU mode and the wakelock is tied to the
+      // flashing page, so always show it while flashing firmware.
       selectedIndex = 0;
     }
 
@@ -264,9 +364,12 @@ class _MainPageState extends State<MainPage> {
         page = const ToolsPage();
         break;
       case 6:
-        page = const SettingsMainPage();
+        page = const PluginsPage();
         break;
       case 7:
+        page = const SettingsMainPage();
+        break;
+      case 8:
         page = const DebugPage();
         break;
       default:
@@ -278,6 +381,7 @@ class _MainPageState extends State<MainPage> {
     } catch (_) {}
 
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'Chameleon Ultra GUI', // App Name
       locale: widget.sharedPreferencesProvider.getLocale(),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -365,6 +469,10 @@ class _MainPageState extends State<MainPage> {
                                 icon: const Icon(Icons.handyman),
                                 label:
                                     Text(AppLocalizations.of(context)!.tools),
+                              ),
+                              NavigationRailDestination(
+                                icon: const Icon(Icons.extension),
+                                label: Text(AppLocalizations.of(context)!.plugins),
                               ),
                               NavigationRailDestination(
                                 icon: const Icon(Icons.settings),

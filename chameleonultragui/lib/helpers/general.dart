@@ -553,7 +553,11 @@ const hidProxFormats = <int, String>{
   42: "HID ACTProx 36-bit",
 };
 
-String getNameForHIDProxType(int type) => hidProxFormats[type]!;
+// Format 0 means the firmware couldn't match the card to any format.
+// It's handled here rather than in hidProxFormats, because the editors
+// offer every format in that map, and format 0 isn't one you can choose.
+String getNameForHIDProxType(int type) =>
+    type == 0 ? "Generic HID Prox" : hidProxFormats[type] ?? "Format $type";
 
 LFCard getLFCardFromUID(TagType type, String uid) {
   if (type == TagType.hidProx) {
