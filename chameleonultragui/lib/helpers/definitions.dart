@@ -118,6 +118,7 @@ enum ChameleonCommand {
   adcGenericRead(3009),
   writeT55XX(3016),
   scanEM4X05Tag(3030),
+  getT55xxWriteFeatures(3028),
   scanJablotronTag(3019),
   writeJablotronToT5577(3020),
   lfSniff(3031),

@@ -15,6 +15,7 @@ import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/write/base.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/write/base.dart';
+import 'package:chameleonultragui/helpers/t55xx/keys.dart';
 import 'package:chameleonultragui/helpers/t55xx/write/base.dart';
 import 'package:chameleonultragui/main.dart';
 import 'package:chameleonultragui/sharedprefsprovider.dart';
@@ -311,8 +312,11 @@ class PluginApi {
     }
     if (helper is BaseT55XXCardHelper) {
       helper.currentKey = options['currentKey'] as String? ?? '00000000';
-      helper.newKey = options['newKey'] as String? ?? '00000000';
+      helper.newKey = options['newKey'] as String? ?? t55xxNoPasswordKey;
       try {
+        // Newer firmware sets no password unless the request says so.
+        helper.passwordOptIn = await device.isT55xxPasswordOptIn();
+        helper.setPassword = helper.newKey != t55xxNoPasswordKey;
         return await helper.writeData(card, (_) {});
       } finally {
         helper.currentKeyController.dispose();
