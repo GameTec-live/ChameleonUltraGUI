@@ -702,10 +702,22 @@ class MifareClassicRecovery {
     update();
   }
 
-  Future<void> dumpData() =>
-      operation.run(() => _dumpData(), onCancelled: _clearCancelledProgress);
+  /// Reads the whole card into [cardData], zero-filling blocks the known keys
+  /// can't read. Throws if the card leaves the field, or if it is no longer the
+  /// one with [uid] (formatted as in `HFCardInfo.uid`) when that is given.
+  Future<void> dumpData({String? uid}) =>
+      operation.run(() => _dumpData(uid), onCancelled: _clearCancelledProgress);
 
-  Future<void> _dumpData() async {
+  /// An empty read means either "no access" or "no card"; a scan tells which.
+  Future<void> _requireCard(String? uid) async {
+    final card = await operation.wait(appState.communicator!.scan14443aTag());
+    if (card == null || (uid != null && bytesToHexSpace(card.uid) != uid)) {
+      throw StateError('Card was removed or changed while dumping');
+    }
+  }
+
+  Future<void> _dumpData(String? uid) async {
+    error = '';
     cardData = List.generate(256, (_) => Uint8List(0));
 
     for (var sector = 0;
@@ -732,6 +744,10 @@ class MifareClassicRecovery {
                   0x60 + keyType, getSectorKey(sector, keyType)));
 
           if (blockData.isEmpty) {
+            if (keyType == 1 || getSectorKey(sector, 1).isEmpty) {
+              await _requireCard(uid);
+            }
+
             if (keyType == 1) {
               blockData = Uint8List(16);
             } else {

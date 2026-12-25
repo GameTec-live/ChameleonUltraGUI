@@ -208,7 +208,7 @@ class CardReaderState extends State<MifareClassicHelper> {
                                 });
 
                                 try {
-                                  await widget.mfcInfo.recovery?.dumpData();
+                                  await widget.mfcInfo.recovery?.dumpData(uid: widget.hfInfo.uid);
 
                                   setState(() {
                                     widget.mfcInfo.recovery?.dumpProgress = 0;
@@ -219,8 +219,9 @@ class CardReaderState extends State<MifareClassicHelper> {
                                   setState(() {
                                     widget.mfcInfo.recovery?.error =
                                         localizations.recovery_error_dump_data;
+                                    widget.mfcInfo.recovery?.dumpProgress = 0;
                                     widget.mfcInfo.state =
-                                        MifareClassicState.dump;
+                                        MifareClassicState.recovery;
                                   });
                                 }
                               }
@@ -351,7 +352,7 @@ class CardReaderState extends State<MifareClassicHelper> {
                           });
 
                           try {
-                            await widget.mfcInfo.recovery?.dumpData();
+                            await widget.mfcInfo.recovery?.dumpData(uid: widget.hfInfo.uid);
 
                             setState(() {
                               widget.mfcInfo.recovery?.dumpProgress = 0;
@@ -362,6 +363,7 @@ class CardReaderState extends State<MifareClassicHelper> {
                             setState(() {
                               widget.mfcInfo.recovery?.error =
                                   localizations.recovery_error_dump_data;
+                              widget.mfcInfo.recovery?.dumpProgress = 0;
                               widget.mfcInfo.state = MifareClassicState.dump;
                             });
                           }
