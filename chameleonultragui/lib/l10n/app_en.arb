@@ -404,6 +404,8 @@
   "device_required": "Device required",
   "dictionary_download": "Dictionary download",
   "dictionary_download_description": "Download external dictionaries",
+  "dictionary_download_failed": "Could not download {name}: {error}",
+  "dictionary_download_empty": "{name} contains no usable keys, so nothing was saved.",
   "mifare_classic_gen4": "Mifare Classic Gen4",
   "mifare_classic_gen4_description": "Configure Gen4 magic card",
   "t55xx_password_cleaner": "T55XX password cleaner",

@@ -27,10 +27,12 @@ class DictionaryDownloadMenu extends StatefulWidget {
 class DictionaryDownloadMenuState extends State<DictionaryDownloadMenu> {
   final ScrollController _scrollController = ScrollController();
   final Set<String> _downloading = <String>{};
+  final http.Client _client = http.Client();
 
   @override
   void dispose() {
     _scrollController.dispose();
+    _client.close(); // Aborts running downloads.
     super.dispose();
   }
 
@@ -40,38 +42,38 @@ class DictionaryDownloadMenuState extends State<DictionaryDownloadMenu> {
       _downloading.add(dictLocation.url);
     });
 
+    String message;
     try {
-      final response = await http.get(Uri.parse(dictLocation.url));
+      final response = await _client
+          .get(Uri.parse(dictLocation.url))
+          .timeout(const Duration(seconds: 30));
+      if (!mounted) return;
+      if (response.statusCode != 200) {
+        throw ('HTTP ${response.statusCode}');
+      }
 
-      if (response.statusCode == 200) {
-        Dictionary dict =
-            Dictionary.fromString(response.body, name: dictLocation.name);
+      Dictionary dict =
+          Dictionary.fromString(response.body, name: dictLocation.name);
 
-        if (dict.keys.isEmpty) {
-          return;
-        }
-
+      if (dict.keys.isEmpty) {
+        message = localizations.dictionary_download_empty(dictLocation.name);
+      } else {
         var dictionaries = appState.sharedPreferencesProvider.getDictionaries();
         dictionaries.add(dict);
         appState.sharedPreferencesProvider.setDictionaries(dictionaries);
         appState.changesMade();
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(localizations
-                    .dictionary_download_success(dictLocation.name))),
-          );
-        }
+        message = localizations.dictionary_download_success(dictLocation.name);
       }
-    } catch (_) {
-    } finally {
-      if (mounted) {
-        setState(() {
-          _downloading.remove(dictLocation.url);
-        });
-      }
+    } catch (e) {
+      message = localizations.dictionary_download_failed(e, dictLocation.name);
     }
+
+    if (!mounted) return;
+    setState(() {
+      _downloading.remove(dictLocation.url);
+    });
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
