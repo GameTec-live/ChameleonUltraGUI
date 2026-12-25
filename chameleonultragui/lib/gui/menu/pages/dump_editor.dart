@@ -35,6 +35,7 @@ class DumpEditorState extends State<DumpEditor> {
   late List<TextEditingController> controllers;
   late List<String> initialTexts;
   bool hasUnsavedChanges = false;
+  bool hasNdef = false;
   bool isInsertMode = false;
   bool isCompareMode = false;
   List<Uint8List>? compareData;
@@ -43,6 +44,12 @@ class DumpEditorState extends State<DumpEditor> {
   late bool isUltralight;
   late int bytesPerBlock;
   late int hexCharsPerBlock;
+
+  static const _blockNumberPrefix = '999: ';
+
+  /// Width of one RobotoMono character at font size 1. The font is monospaced,
+  /// so this single measurement gives the width of any text at any size.
+  late final double _charWidth = _measureCharWidth();
 
   @override
   void initState() {
@@ -73,19 +80,11 @@ class DumpEditorState extends State<DumpEditor> {
     } else {
       _initClassicEditor();
     }
+    hasNdef = _currentNdefContainer() != null;
   }
 
   void _initUltralightEditor() {
-    TextEditingController controller = TextEditingController();
-    String dumpText = '';
-    for (int i = 0; i < dumpData.length; i++) {
-      if (i > 0) dumpText += '\n';
-      dumpText += _formatHexData(dumpData[i]);
-    }
-    controller.text = dumpText;
-    controller.addListener(() => _onDataChanged(0));
-    controllers.add(controller);
-    initialTexts.add(dumpText);
+    _addController(dumpData.map(_formatHexData).join('\n'));
   }
 
   void _initClassicEditor() {
@@ -97,43 +96,43 @@ class DumpEditorState extends State<DumpEditor> {
       int blocksPerSector = mfClassicGetBlockCountBySector(sector);
       int firstBlock = mfClassicGetFirstBlockCountBySector(sector);
 
-      String sectorText = '';
-      for (int block = 0; block < blocksPerSector; block++) {
-        int blockIndex = firstBlock + block;
-        if (blockIndex < dumpData.length && dumpData[blockIndex].isNotEmpty) {
-          if (block > 0) sectorText += '\n';
-          sectorText += _formatHexData(dumpData[blockIndex]);
-        }
+      // Dumps can end early; every block still needs an entry and a line.
+      while (dumpData.length < firstBlock + blocksPerSector) {
+        dumpData.add(Uint8List(0));
       }
-
-      TextEditingController controller =
-          TextEditingController(text: sectorText);
-      controller.addListener(() => _onDataChanged(sector));
-      controllers.add(controller);
-      initialTexts.add(sectorText);
+      _addController(dumpData
+          .sublist(firstBlock, firstBlock + blocksPerSector)
+          .map(_formatHexData)
+          .join('\n'));
     }
   }
 
-  String _formatHexData(Uint8List data) {
-    String hexData = bytesToHex(data).toUpperCase();
-    String spacedHex = '';
-    for (int i = 0; i < hexData.length; i += 2) {
-      if (i > 0) spacedHex += ' ';
-      spacedHex += hexData.substring(i, i + 2);
-    }
-    return spacedHex;
+  void _addController(String text) {
+    controllers.add(
+        TextEditingController(text: text)..addListener(_onDataChanged));
+    initialTexts.add(text);
   }
 
-  void _onDataChanged(int index) {
-    if (index < controllers.length && index < initialTexts.length) {
-      String currentText = controllers[index].text;
-      String initialText = initialTexts[index];
+  /// Formats a block as an editor line. Blocks missing from the dump are shown
+  /// as dashes, which [_saveDump] leaves unchanged.
+  String _formatHexData(Uint8List data) => _spaceHex(data.isEmpty
+      ? '-' * hexCharsPerBlock
+      : bytesToHex(data).toUpperCase());
 
-      if (currentText != initialText) {
-        setState(() {
-          hasUnsavedChanges = true;
-        });
-      }
+  /// Runs on every keystroke, so it only rebuilds the page when something
+  /// outside of the edited sector changes. The sector text updates itself.
+  void _onDataChanged() {
+    bool unsaved = false;
+    for (int i = 0; i < controllers.length; i++) {
+      unsaved |= controllers[i].text != initialTexts[i];
+    }
+    final ndef = _currentNdefContainer() != null;
+
+    if (unsaved != hasUnsavedChanges || ndef != hasNdef) {
+      setState(() {
+        hasUnsavedChanges = unsaved;
+        hasNdef = ndef;
+      });
     }
   }
 
@@ -212,11 +211,7 @@ class DumpEditorState extends State<DumpEditor> {
     }
 
     // Re-add spacing
-    String newSpacedLine = '';
-    for (int i = 0; i < newCleanLine.length; i += 2) {
-      if (i > 0) newSpacedLine += ' ';
-      newSpacedLine += newCleanLine.substring(i, i + 2);
-    }
+    String newSpacedLine = _spaceHex(newCleanLine);
 
     // Update the line
     lines[lineIndex] = newSpacedLine;
@@ -321,11 +316,7 @@ class DumpEditorState extends State<DumpEditor> {
     }
 
     // Re-add spacing
-    String newSpacedLine = '';
-    for (int i = 0; i < newCleanLine.length; i += 2) {
-      if (i > 0) newSpacedLine += ' ';
-      newSpacedLine += newCleanLine.substring(i, i + 2);
-    }
+    String newSpacedLine = _spaceHex(newCleanLine);
 
     // Update the line
     lines[lineIndex] = newSpacedLine;
@@ -374,11 +365,7 @@ class DumpEditorState extends State<DumpEditor> {
         cleanLine = cleanLine.substring(0, hexCharsPerBlock);
       }
 
-      String spacedLine = '';
-      for (int i = 0; i < cleanLine.length; i += 2) {
-        if (i > 0) spacedLine += ' ';
-        spacedLine += cleanLine.substring(i, i + 2);
-      }
+      String spacedLine = _spaceHex(cleanLine);
       processedLines.add(spacedLine);
 
       int lineStartPos = currentPos;
@@ -442,7 +429,8 @@ class DumpEditorState extends State<DumpEditor> {
 
       for (String line in lines) {
         String cleanLine = line.replaceAll(' ', '').trim();
-        if (!RegExp(r'^[0-9A-Fa-f-]{32}$').hasMatch(cleanLine)) {
+        if (!RegExp(r'^[0-9A-Fa-f]{32}$').hasMatch(cleanLine) &&
+            cleanLine != '-' * 32) {
           return false;
         }
       }
@@ -476,15 +464,14 @@ class DumpEditorState extends State<DumpEditor> {
       List<String> lines = controllers[0].text.split('\n');
       for (int i = 0; i < lines.length; i++) {
         String hexData = lines[i].replaceAll(' ', '').trim().toUpperCase();
-        if (hexData.length != 8) {
+        if (hexData == '-' * 8) continue;
+        if (i >= updatedDump.length ||
+            !RegExp(r'^[0-9A-F]{8}$').hasMatch(hexData)) {
           _showErrorDialog('${localizations.invalid_data_in_block} $i');
           return;
         }
-        if (hexData != '-' * 8) {
-          updatedDump[i] = hexToBytes(hexData);
-        }
+        updatedDump[i] = hexToBytes(hexData);
       }
-      initialTexts[0] = controllers[0].text;
     } else {
       for (int sector = 0; sector < controllers.length; sector++) {
         if (!_validateDataForSave(controllers[sector].text, sector)) {
@@ -505,10 +492,10 @@ class DumpEditorState extends State<DumpEditor> {
             }
           }
         }
-        initialTexts[sector] = controllers[sector].text;
       }
     }
 
+    initialTexts = [for (final controller in controllers) controller.text];
     widget.onSave(updatedDump);
     setState(() {
       hasUnsavedChanges = false;
@@ -763,13 +750,13 @@ class DumpEditorState extends State<DumpEditor> {
       String trailer =
           lines.isEmpty ? '' : lines.last.replaceAll(' ', '').trim();
       List<int>? values;
-      if (trailer.length == 32) {
+      if (RegExp(r'^[0-9A-Fa-f]{32}$').hasMatch(trailer)) {
         values = MifareClassicDumpAnalyzer.accessConditionValues(
                 trailer.substring(12, 18)) ??
-            // Keep the meaningful C1/C2/C3 bits editable when only their
-            // inverted redundancy is damaged. Saving repairs all three bytes.
-            MifareClassicDumpAnalyzer.accessConditionValues(
-                trailer.substring(14, 18));
+            // Start from the factory default (FF 07 80) if the stored bits are
+            // invalid. Guessing from them can lock the access bits for good:
+            // all zeros would be saved as FF 0F 00.
+            [0, 0, 0, 4];
       }
       selections.add(values);
       dataPermissions.add(values == null
@@ -1391,8 +1378,7 @@ class DumpEditorState extends State<DumpEditor> {
   Widget _buildAdaptiveEditor(int controllerIndex) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        double optimalFontSize =
-            _guessOptimalFontSize(controllerIndex, constraints);
+        double optimalFontSize = _optimalFontSize(constraints.maxWidth);
         if (isCompareMode) {
           return _buildCompareView(controllerIndex, fontSize: optimalFontSize);
         }
@@ -1401,77 +1387,36 @@ class DumpEditorState extends State<DumpEditor> {
     );
   }
 
-  double _guessOptimalFontSize(
-      int controllerIndex, BoxConstraints constraints) {
-    String sampleText = _getLongestLine(controllerIndex);
-
-    for (double fontSize = 16.0; fontSize >= 10.0; fontSize -= 0.1) {
-      if (_doesTextFitOnOneLine(sampleText, fontSize,
-          constraints.maxWidth - _calculateLeftPadding(context, fontSize))) {
-        return fontSize;
-      }
-    }
-
-    return 10.0;
+  /// Largest font size that keeps a full block on one line. A block that wraps
+  /// would no longer line up with its number, so the minimum is small enough for
+  /// a MIFARE Classic block on a 320 px wide screen.
+  double _optimalFontSize(double maxWidth) {
+    // 24 px padding around the text, the rest is slack for the text cursor.
+    const double reservedWidth = 34;
+    int charCount = _blockNumberPrefix.length + bytesPerBlock * 3 - 1;
+    return ((maxWidth - reservedWidth) / (charCount * _charWidth))
+        .clamp(8.0, 16.0);
   }
 
-  double _calculateLeftPadding(BuildContext context, double fontSize) {
-    final TextPainter blockNumberPainter = TextPainter(
-      text: TextSpan(
-        text: '999: ',
+  double _calculateLeftPadding(double fontSize) =>
+      _blockNumberPrefix.length * _charWidth * fontSize - 1;
+
+  static double _measureCharWidth() {
+    const double fontSize = 100;
+    final TextPainter painter = TextPainter(
+      text: const TextSpan(
+        text: '0',
         style: TextStyle(
           fontFamily: 'RobotoMono',
           fontSize: fontSize,
-          height: 1.2,
-          letterSpacing: 0.0,
-          fontWeight: FontWeight.normal,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    );
-    blockNumberPainter.layout();
-
-    return blockNumberPainter.size.width - 1;
-  }
-
-  String _getLongestLine(int controllerIndex) {
-    if (controllerIndex >= controllers.length) return '';
-
-    List<String> lines = controllers[controllerIndex].text.split('\n');
-    String longestLine = '';
-
-    for (String line in lines) {
-      String trimmedLine = line.trim();
-      if (trimmedLine.length > longestLine.length) {
-        longestLine = trimmedLine;
-      }
-    }
-
-    return '999: $longestLine';
-  }
-
-  bool _doesTextFitOnOneLine(
-      String text, double fontSize, double availableWidth) {
-    final TextPainter textPainter = TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          fontFamily: 'RobotoMono',
-          fontSize: fontSize,
-          height: 1.2,
           letterSpacing: 0.0,
         ),
       ),
       textDirection: TextDirection.ltr,
-      maxLines: 1,
-    );
-
-    textPainter.layout(maxWidth: availableWidth);
-
-    bool fitsInLines = !textPainter.didExceedMaxLines;
-    bool fitsInWidth = textPainter.size.width <= availableWidth;
-
-    return fitsInLines && fitsInWidth;
+    )..layout();
+    final double width = painter.width / fontSize;
+    painter.dispose();
+    return width;
   }
 
   Widget _buildOriginalEditor(int controllerIndex, {double fontSize = 14.0}) {
@@ -1481,22 +1426,12 @@ class DumpEditorState extends State<DumpEditor> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
             child: IgnorePointer(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      style: TextStyle(
-                        fontFamily: 'RobotoMono',
-                        fontSize: fontSize,
-                        height: 1.2,
-                        letterSpacing: 0.0,
-                      ),
-                      children: _buildBlockNumbers(controllerIndex),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text.rich(
+              child: ListenableBuilder(
+                listenable: controllers[controllerIndex],
+                builder: (context, _) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text.rich(
                       TextSpan(
                         style: TextStyle(
                           fontFamily: 'RobotoMono',
@@ -1504,11 +1439,24 @@ class DumpEditorState extends State<DumpEditor> {
                           height: 1.2,
                           letterSpacing: 0.0,
                         ),
-                        children: _buildHighlightedTextOnly(controllerIndex),
+                        children: _buildBlockNumbers(controllerIndex),
                       ),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: Text.rich(
+                        TextSpan(
+                          style: TextStyle(
+                            fontFamily: 'RobotoMono',
+                            fontSize: fontSize,
+                            height: 1.2,
+                            letterSpacing: 0.0,
+                          ),
+                          children: _buildHighlightedTextOnly(controllerIndex),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1519,7 +1467,7 @@ class DumpEditorState extends State<DumpEditor> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                width: _calculateLeftPadding(context, fontSize),
+                width: _calculateLeftPadding(fontSize),
               ),
               Expanded(
                 child: TextFormField(
@@ -1579,15 +1527,15 @@ class DumpEditorState extends State<DumpEditor> {
 
       String currentClean = line.replaceAll(' ', '').toUpperCase();
       Uint8List? otherBytes = _compareBytesFor(controllerIndex, i);
-      String otherClean =
-          otherBytes != null ? bytesToHex(otherBytes).toUpperCase() : '';
+      String otherClean = otherBytes != null
+          ? bytesToHex(otherBytes).toUpperCase()
+          : '-' * hexCharsPerBlock;
 
       int byteCount = (currentClean.length + 1) ~/ 2;
       List<bool> byteDiff = [];
       bool blockDiffers = false;
       for (int k = 0; k < byteCount; k++) {
-        bool differs = otherClean.isEmpty ||
-            _byteAt(currentClean, k) != _byteAt(otherClean, k);
+        bool differs = _byteAt(currentClean, k) != _byteAt(otherClean, k);
         byteDiff.add(differs);
         if (differs) blockDiffers = true;
       }
@@ -1868,7 +1816,6 @@ class DumpEditorState extends State<DumpEditor> {
   @override
   Widget build(BuildContext context) {
     var localizations = AppLocalizations.of(context)!;
-    final hasNdef = !isCompareMode && _currentNdefContainer() != null;
 
     return PopScope(
       canPop: !hasUnsavedChanges,
