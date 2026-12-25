@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:chameleonultragui/gui/component/card_button.dart';
 import 'package:chameleonultragui/gui/component/element_button.dart';
@@ -19,7 +18,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
-import 'package:path/path.dart' show basename;
 import 'package:provider/provider.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/card/edit.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/card/create.dart';
@@ -313,10 +311,54 @@ class SavedCardsPageState extends State<SavedCardsPage> {
     );
   }
 
+  void _showImportError(PlatformFile file, String reason) {
+    if (!mounted) return;
+    final localizations = AppLocalizations.of(context)!;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(localizations.marketplace_load_failed(reason, file.name)),
+      ),
+    );
+  }
+
+  /// Reads a picked file. If it's empty or can't be read, tells the user and
+  /// returns null.
+  Future<Uint8List?> _readImport(PlatformFile file) async {
+    final localizations = AppLocalizations.of(context)!;
+    try {
+      final contents = await file.readAsBytes();
+      if (contents.isNotEmpty) return contents;
+      _showImportError(file, localizations.empty);
+    } catch (e) {
+      _showImportError(file, '$e');
+    }
+    return null;
+  }
+
+  /// Exports hold one folder with everything inside it. Anything outside of
+  /// [treeIds] would be imported to where it can't be found.
+  void _checkFolderExport(
+    Set<String> treeIds, {
+    required List<String> folderIds,
+    required Iterable<String?> itemFolderIds,
+  }) {
+    if (folderIds.length != treeIds.length ||
+        !folderIds.toSet().containsAll(treeIds) ||
+        !treeIds.containsAll(itemFolderIds)) {
+      throw const FormatException('Damaged folder export');
+    }
+  }
+
   Future<void> _importFolderSource(String source) async {
     final localizations = AppLocalizations.of(context)!;
     try {
       final bundle = CardFolderBundle.fromJson(source);
+      _checkFolderExport(
+        _folderTreeIds(bundle.rootFolderId, bundle.folders),
+        folderIds: [for (final folder in bundle.folders) folder.id],
+        itemFolderIds: bundle.cards.map((card) => card.folderId),
+      );
+      bundle.cards.forEach(checkImportedCard);
       final appState = context.read<ChameleonGUIState>();
       final folders = appState.sharedPreferencesProvider.getCardFolders();
       final cards = appState.sharedPreferencesProvider.getCards();
@@ -583,6 +625,12 @@ class SavedCardsPageState extends State<SavedCardsPage> {
     final localizations = AppLocalizations.of(context)!;
     try {
       final bundle = DictionaryFolderBundle.fromJson(source);
+      _checkFolderExport(
+        _dictionaryFolderTreeIds(bundle.rootFolderId, bundle.folders),
+        folderIds: [for (final folder in bundle.folders) folder.id],
+        itemFolderIds:
+            bundle.dictionaries.map((dictionary) => dictionary.folderId),
+      );
       final appState = context.read<ChameleonGUIState>();
       final folders = appState.sharedPreferencesProvider.getDictionaryFolders();
       final dictionaries = appState.sharedPreferencesProvider.getDictionaries();
@@ -785,8 +833,8 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                       await FilePicker.pickFile();
 
                                   if (result != null) {
-                                    File file = File(result.path!);
-                                    var contents = await file.readAsBytes();
+                                    final contents = await _readImport(result);
+                                    if (contents == null) return;
                                     try {
                                       var string =
                                           const Utf8Decoder().convert(contents);
@@ -805,31 +853,8 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                       var tags = appState
                                           .sharedPreferencesProvider
                                           .getCards();
-                                      CardSave tag;
-                                      if (string.contains(
-                                          "\"Created\": \"proxmark3\",")) {
-                                        // PM3 JSON
-                                        tag = pm3JsonToCardSave(string);
-                                      } else if (string.contains(
-                                          "Filetype: Flipper NFC device")) {
-                                        // Flipper NFC
-                                        tag = flipperNfcToCardSave(string);
-                                      } else if (string
-                                          .contains("+Sector: 0")) {
-                                        // Mifare Classic Tool
-                                        tag = mctToCardSave(string);
-                                      } else if (string.contains(
-                                          "Filetype: Flipper RFID key")) {
-                                        // Flipper RFID
-                                        tag = flipperRfidToCardSave(string);
-                                      } else {
-                                        tag = CardSave.fromJson(string);
-                                      }
-
-                                      tag.name = basename(file.path)
-                                              .contains('.')
-                                          ? basename(file.path).split('.')[0]
-                                          : basename(file.path);
+                                      final tag = cardFileToCardSave(string);
+                                      tag.name = result.name.split('.')[0];
                                       tag.folderId = currentFolderId;
                                       tags.add(tag);
                                       appState.sharedPreferencesProvider
@@ -839,7 +864,12 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                       selectedType =
                                           getTagTypeByDumpSize(contents.length);
 
-                                      if (selectedType == TagType.unknown) {
+                                      // Damaged text isn't a raw dump, even
+                                      // if it happens to have the right size
+                                      if (selectedType == TagType.unknown ||
+                                          isTextFile(contents)) {
+                                        _showImportError(result,
+                                            localizations.import_invalid_card);
                                         return;
                                       }
 
@@ -1109,7 +1139,15 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                                         .sharedPreferencesProvider
                                                         .getCards();
 
-                                                    if (sak4Controller
+                                                    if (validateHex(
+                                                                uid4Controller
+                                                                    .text,
+                                                                localizations,
+                                                                exactBytes: 4,
+                                                                required:
+                                                                    true) !=
+                                                            null ||
+                                                        sak4Controller
                                                                 .text.length !=
                                                             2 ||
                                                         atqa4Controller
@@ -1177,18 +1215,23 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                                           ? 16
                                                           : 4;
 
-                                                  for (var i = 0;
-                                                      i < contents.length;
-                                                      i += blockSize) {
-                                                    blocks.add(contents.sublist(
-                                                        i, i + blockSize));
-                                                  }
-
                                                   var tags = appState
                                                       .sharedPreferencesProvider
                                                       .getCards();
 
-                                                  if (sak7Controller
+                                                  // The size doesn't fit if
+                                                  // another type was selected
+                                                  if (contents.length %
+                                                              blockSize !=
+                                                          0 ||
+                                                      validateHex(
+                                                              uid7Controller
+                                                                  .text,
+                                                              localizations,
+                                                              exactBytes: 7,
+                                                              required: true) !=
+                                                          null ||
+                                                      sak7Controller
                                                               .text.length !=
                                                           2 ||
                                                       atqa7Controller
@@ -1218,6 +1261,13 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                                                   localizations
                                                                       .invalid_input)),
                                                     );
+                                                  }
+
+                                                  for (var i = 0;
+                                                      i < contents.length;
+                                                      i += blockSize) {
+                                                    blocks.add(contents.sublist(
+                                                        i, i + blockSize));
                                                   }
 
                                                   var tag = CardSave(
@@ -1502,12 +1552,15 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                     await FilePicker.pickFile();
 
                                 if (result != null) {
-                                  File file = File(result.path!);
+                                  final bytes = await _readImport(result);
+                                  if (bytes == null) return;
                                   String contents;
                                   try {
-                                    contents = const Utf8Decoder()
-                                        .convert(await file.readAsBytes());
+                                    contents =
+                                        const Utf8Decoder().convert(bytes);
                                   } catch (e) {
+                                    _showImportError(result,
+                                        localizations.import_invalid_dictionary);
                                     return;
                                   }
 
@@ -1536,6 +1589,8 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                       currentDictionaryFolderId;
 
                                   if (dictionary.keys.isEmpty) {
+                                    _showImportError(result,
+                                        localizations.import_invalid_dictionary);
                                     return;
                                   }
 

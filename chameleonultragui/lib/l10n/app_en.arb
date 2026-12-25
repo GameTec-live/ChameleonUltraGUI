@@ -892,6 +892,8 @@
   "disconnect": "Disconnect",
   "import_card": "Import card",
   "import_dictionary": "Import dictionary",
+  "import_invalid_card": "Not a supported card file, or it is damaged",
+  "import_invalid_dictionary": "Not a dictionary, or it has no valid keys",
   "duplicate_card": "Duplicate card",
   "merge_dictionaries": "Merge selected dictionaries",
   "clear_search": "Clear search",

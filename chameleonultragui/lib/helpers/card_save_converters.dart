@@ -183,3 +183,59 @@ CardSave flipperRfidToCardSave(String data) {
 
   return CardSave(id: id, uid: uid, name: uid, tag: tag, color: color);
 }
+
+/// Reads a card from any supported text format. Throws if [source] isn't one
+/// or is damaged.
+CardSave cardFileToCardSave(String source) {
+  final CardSave card;
+  if (source.contains("\"Created\": \"proxmark3\",")) {
+    // PM3 JSON
+    card = pm3JsonToCardSave(source);
+    _checkSectors(card);
+  } else if (source.contains("Filetype: Flipper NFC device")) {
+    // Flipper NFC
+    card = flipperNfcToCardSave(source);
+    _checkSectors(card);
+  } else if (source.contains("+Sector: 0")) {
+    // Mifare Classic Tool, a trailing newline would count as a block
+    card = mctToCardSave(source.trimRight());
+    _checkSectors(card);
+  } else if (source.contains("Filetype: Flipper RFID key")) {
+    // Flipper RFID
+    card = flipperRfidToCardSave(source);
+  } else {
+    card = CardSave.fromJson(source);
+  }
+  checkImportedCard(card);
+  return card;
+}
+
+/// Throws if the file was cut off. The size may still be unusual, as MCT can
+/// save only some of the sectors.
+void _checkSectors(CardSave card) {
+  if (card.data.length % 4 != 0 ||
+      card.data.any((block) => block.length != 16)) {
+    throw const FormatException('Incomplete dump');
+  }
+}
+
+/// Throws if the UID of [card] can't be used, such a card fails to open.
+void checkImportedCard(CardSave card) {
+  final uid = hexToBytes(card.uid);
+  if (isEM410X(card.tag) && uid.length != uidSizeForLfTag(card.tag)) {
+    throw const FormatException('Wrong UID length');
+  }
+  if (chameleonTagToFrequency(card.tag) == TagFrequency.lf) {
+    getLFCardFromUID(card.tag, card.uid).toViewableString();
+  }
+}
+
+/// Whether [bytes] are text. Raw dumps have bytes that never occur in text,
+/// like 00 or FF.
+bool isTextFile(Uint8List bytes) {
+  try {
+    return !RegExp(r'[\x00-\x08\x0E-\x1F]').hasMatch(utf8.decode(bytes));
+  } on FormatException {
+    return false;
+  }
+}
