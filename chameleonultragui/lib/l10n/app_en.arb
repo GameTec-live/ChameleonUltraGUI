@@ -777,6 +777,7 @@
   "plugin_error_card_type": "Unsupported card type",
   "plugin_error_incompatible_card": "Incompatible target card",
   "plugin_error_write_method": "No compatible write method found",
+  "plugin_error_t55xx_password": "This firmware always sets a T55xx password; update it to write without one",
   "plugin_error_no_classic_card": "No MIFARE Classic card found",
   "plugin_error_input_type": "Unsupported input type",
   "plugin_error_choices": "choices must not be empty",

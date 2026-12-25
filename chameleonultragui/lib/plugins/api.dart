@@ -311,8 +311,9 @@ class PluginApi {
       helper.newKey = options['newKey'] as String? ?? t55xxNoPasswordKey;
       try {
         // Newer firmware sets no password unless the request says so.
-        helper.passwordOptIn = await device.isT55xxPasswordOptIn();
-        helper.setPassword = helper.newKey != t55xxNoPasswordKey;
+        final setPassword = options['setPassword'] as bool?;
+        helper.passwordOptIn = await _t55xxPasswordOptIn(setPassword);
+        helper.setPassword = setPassword ?? helper.newKey != t55xxNoPasswordKey;
         return await helper.writeData(card, (_) {});
       } finally {
         helper.currentKeyController.dispose();
@@ -343,6 +344,16 @@ class PluginApi {
       return method.writeData(card, (_) {});
     }
     throw StateError(pluginLocalizations.plugin_error_write_method);
+  }
+
+  /// Whether a T55xx write can carry the plugin's [setPassword] choice. Older firmware
+  /// always sets a password, so declining one there is an error raised before the write.
+  Future<bool> _t55xxPasswordOptIn(bool? setPassword) async {
+    final optIn = await device.isT55xxPasswordOptIn();
+    if (!optIn && setPassword == false) {
+      throw StateError(pluginLocalizations.plugin_error_t55xx_password);
+    }
+    return optIn;
   }
 
   Future<MifareClassicRecovery> _classic(

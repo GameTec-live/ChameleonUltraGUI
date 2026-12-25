@@ -2,6 +2,31 @@ part of 'api.dart';
 
 // Typed adapters deliberately retain communicator method names and signatures.
 extension _DeviceMethods on PluginApi {
+  /// Runs a T55xx [write] with the arguments `(uid, newKey, oldKeys, {setPassword}?)`.
+  /// Without `setPassword` the firmware's default applies: opt-in firmware sets none.
+  Future<Object?> _writeT55xx(
+    Future<void> Function(
+      Uint8List uid,
+      Uint8List newKey,
+      List<Uint8List> oldKeys, {
+      bool? setPassword,
+    })
+    write,
+    List<Object?> a,
+  ) async {
+    final options = a.length > 3 ? a[3] as Map : const {};
+    final setPassword = options['setPassword'] as bool?;
+    await write(
+      PluginApi.bytes(a[0]),
+      PluginApi.bytes(a[1]),
+      PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
+      setPassword: setPassword != null && await _t55xxPasswordOptIn(setPassword)
+          ? setPassword
+          : null,
+    );
+    return null;
+  }
+
   void _registerDevice() {
     methods.addAll({
       'classic.getMf1NTDistance': (a) => device.getMf1NTDistance(
@@ -173,62 +198,19 @@ extension _DeviceMethods on PluginApi {
         await device.setIdteckEmulatorID(PluginApi.bytes(a[0]));
         return null;
       },
-      'device.writeEM410XtoT55XX': (a) async {
-        await device.writeEM410XtoT55XX(
-          PluginApi.bytes(a[0]),
-          PluginApi.bytes(a[1]),
-          PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
-        );
-        return null;
-      },
-      'device.writeHIDProxToT55XX': (a) async {
-        await device.writeHIDProxToT55XX(
-          PluginApi.bytes(a[0]),
-          PluginApi.bytes(a[1]),
-          PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
-        );
-        return null;
-      },
-      'device.writeVikingToT55XX': (a) async {
-        await device.writeVikingToT55XX(
-          PluginApi.bytes(a[0]),
-          PluginApi.bytes(a[1]),
-          PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
-        );
-        return null;
-      },
-      'device.writeJablotronToT55XX': (a) async {
-        await device.writeJablotronToT55XX(
-          PluginApi.bytes(a[0]),
-          PluginApi.bytes(a[1]),
-          PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
-        );
-        return null;
-      },
-      'device.writePacToT55XX': (a) async {
-        await device.writePacToT55XX(
-          PluginApi.bytes(a[0]),
-          PluginApi.bytes(a[1]),
-          PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
-        );
-        return null;
-      },
-      'device.writeIoProxToT55XX': (a) async {
-        await device.writeIoProxToT55XX(
-          PluginApi.bytes(a[0]),
-          PluginApi.bytes(a[1]),
-          PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
-        );
-        return null;
-      },
-      'device.writeIdteckToT55XX': (a) async {
-        await device.writeIdteckToT55XX(
-          PluginApi.bytes(a[0]),
-          PluginApi.bytes(a[1]),
-          PluginApi.list(a[2]).map(PluginApi.bytes).toList(),
-        );
-        return null;
-      },
+      'device.writeEM410XtoT55XX': (a) =>
+          _writeT55xx(device.writeEM410XtoT55XX, a),
+      'device.writeHIDProxToT55XX': (a) =>
+          _writeT55xx(device.writeHIDProxToT55XX, a),
+      'device.writeVikingToT55XX': (a) =>
+          _writeT55xx(device.writeVikingToT55XX, a),
+      'device.writeJablotronToT55XX': (a) =>
+          _writeT55xx(device.writeJablotronToT55XX, a),
+      'device.writePacToT55XX': (a) => _writeT55xx(device.writePacToT55XX, a),
+      'device.writeIoProxToT55XX': (a) =>
+          _writeT55xx(device.writeIoProxToT55XX, a),
+      'device.writeIdteckToT55XX': (a) =>
+          _writeT55xx(device.writeIdteckToT55XX, a),
       'slots.setSlotTagName': (a) async {
         await device.setSlotTagName(
           a[0] as int,
@@ -253,6 +235,9 @@ extension _DeviceMethods on PluginApi {
       'slots.saveSlotData': (a) async {
         await device.saveSlotData();
         return null;
+      },
+      'device.isT55xxPasswordOptIn': (a) async {
+        return await device.isT55xxPasswordOptIn();
       },
       'device.enterDFUMode': (a) async {
         await device.enterDFUMode();

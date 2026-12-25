@@ -147,7 +147,7 @@ All calls below are under `chameleon`.
 | `cards.list()` | Saved card tables |
 | `cards.save(card)` | Upserts a card by ID; returns its ID |
 | `cards.read(options?)` | Reads an HF card to a saved-card table without saving it; options `name`, `keys` (array of six-byte keys). Classic uses existing dictionary checks, recovery and dump logic; Ultralight uses unauthenticated page reads. Protected Ultralight flows can use raw/auth methods below. |
-| `cards.write(card, options?)` | Uses existing card writers; returns success. Classic options: `method` (`gen1`, `gen2`, `gen3`; autodetected if omitted), `keys`, `vanitySak`. Ultralight: `key` (hex password/authentication key; omitted or empty means no password). T55xx: `currentKey`, `newKey` (eight hex characters; defaults `00000000`). Any other `newKey` is set as the tag's password; with the default, firmware with opt-in passwords writes no password and older firmware sets `00000000`. |
+| `cards.write(card, options?)` | Uses existing card writers; returns success. Classic options: `method` (`gen1`, `gen2`, `gen3`; autodetected if omitted), `keys`, `vanitySak`. Ultralight: `key` (hex password/authentication key; omitted or empty means no password). T55xx: `currentKey`, `newKey` (eight hex characters; defaults `00000000`), `setPassword`; see [T55xx passwords](#t55xx-passwords). |
 | `dictionaries.list()` | Saved dictionary tables, including `id`, `name`, `keys`, `keyLength` |
 | `classic.checkKeys(keys?)` | Checks supplied six-byte keys and built-in defaults |
 | `classic.recover(keys?)` | Checks keys then uses existing recovery logic |
@@ -173,8 +173,32 @@ LF readers `device.readEM410X()`, `readHIDProx()`, `readViking()`, `readPac()`,
 `readIoProx()`, `readJablotron()` return `{uid = bytes, type = enumName}` or nil.
 LF emulator setters and T55xx writes are also available below. Firmware-specific
 operations outside the typed surface remain accessible through `device.raw`.
-On firmware with opt-in passwords, the `device.write…ToT55XX` methods set no password;
-use `cards.write` with `newKey` for that.
+
+### T55xx passwords
+
+Newer firmware leaves a T55xx tag without a password unless the write asks for
+one; older firmware always sets `newKey` as the password.
+`device.isT55xxPasswordOptIn()` returns whether the firmware offers the choice.
+`cards.write` and the `device.write…T55XX` methods take the same option:
+
+| `setPassword` | Newer firmware | Older firmware |
+| --- | --- | --- |
+| `true` | Sets `newKey` as the password, `00000000` included | Same |
+| `false` | Sets no password; `newKey` is only stored on the tag | Raises an error; nothing is written |
+| omitted, `cards.write` | Sets `newKey` unless it is `00000000` | Sets `newKey` |
+| omitted, `device.write…T55XX` | Sets no password | Sets `newKey` |
+
+```lua
+local device, ui = chameleon.device, chameleon.ui
+local card = chameleon.cards.list()[1]
+if device.isT55xxPasswordOptIn() then
+  chameleon.cards.write(card, {setPassword = false})
+elseif ui.input("This firmware always sets a password. Use 20206666?", {type = "boolean"}) then
+  chameleon.cards.write(card, {newKey = "20206666", setPassword = true})
+end
+-- Low-level equivalent; options follow the old keys to try:
+-- device.writeEM410XtoT55XX(uid, newKey, oldKeys, {setPassword = true})
+```
 
 ## Saved data management
 
@@ -319,13 +343,14 @@ do not implicitly change the reader mode; set it explicitly when needed.
 | `device.setIoProxEmulatorID(Uint8List uid)` | `void` |
 | `device.setJablotronEmulatorID(Uint8List uid)` | `void` |
 | `device.setIdteckEmulatorID(Uint8List uid)` | `void` |
-| `device.writeEM410XtoT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys)` | `void` |
-| `device.writeHIDProxToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys)` | `void` |
-| `device.writeVikingToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys)` | `void` |
-| `device.writeJablotronToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys)` | `void` |
-| `device.writePacToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys)` | `void` |
-| `device.writeIoProxToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys)` | `void` |
-| `device.writeIdteckToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys)` | `void` |
+| `device.isT55xxPasswordOptIn()` | `bool` |
+| `device.writeEM410XtoT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys, options?)` | `void` |
+| `device.writeHIDProxToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys, options?)` | `void` |
+| `device.writeVikingToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys, options?)` | `void` |
+| `device.writeJablotronToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys, options?)` | `void` |
+| `device.writePacToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys, options?)` | `void` |
+| `device.writeIoProxToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys, options?)` | `void` |
+| `device.writeIdteckToT55XX(Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys, options?)` | `void` |
 | `slots.setSlotTagName(int index, String name, TagFrequency frequency)` | `void` |
 | `slots.getSlotTagName(int index, TagFrequency frequency)` | `String` |
 | `slots.deleteSlotInfo(int index, TagFrequency frequency)` | `void` |

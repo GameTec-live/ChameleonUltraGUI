@@ -174,6 +174,10 @@
 ---@field key? string
 ---@field currentKey? string
 ---@field newKey? string
+---@field setPassword? boolean
+
+---@class T55xxWriteOptions
+---@field setPassword? boolean
 
 ---@class RawOptions
 ---@field respTimeoutMs? integer
@@ -593,40 +597,51 @@ function chameleon.device.setJablotronEmulatorID(uid) end
 ---@param uid Bytes
 function chameleon.device.setIdteckEmulatorID(uid) end
 
----@param uid Bytes
----@param newKey Bytes
----@param oldKeys Bytes[]
-function chameleon.device.writeEM410XtoT55XX(uid, newKey, oldKeys) end
+---Whether the firmware can write T55xx tags without a password.
+---@return boolean
+function chameleon.device.isT55xxPasswordOptIn() end
 
 ---@param uid Bytes
 ---@param newKey Bytes
 ---@param oldKeys Bytes[]
-function chameleon.device.writeHIDProxToT55XX(uid, newKey, oldKeys) end
+---@param options? T55xxWriteOptions
+function chameleon.device.writeEM410XtoT55XX(uid, newKey, oldKeys, options) end
 
 ---@param uid Bytes
 ---@param newKey Bytes
 ---@param oldKeys Bytes[]
-function chameleon.device.writeVikingToT55XX(uid, newKey, oldKeys) end
+---@param options? T55xxWriteOptions
+function chameleon.device.writeHIDProxToT55XX(uid, newKey, oldKeys, options) end
 
 ---@param uid Bytes
 ---@param newKey Bytes
 ---@param oldKeys Bytes[]
-function chameleon.device.writeJablotronToT55XX(uid, newKey, oldKeys) end
+---@param options? T55xxWriteOptions
+function chameleon.device.writeVikingToT55XX(uid, newKey, oldKeys, options) end
 
 ---@param uid Bytes
 ---@param newKey Bytes
 ---@param oldKeys Bytes[]
-function chameleon.device.writePacToT55XX(uid, newKey, oldKeys) end
+---@param options? T55xxWriteOptions
+function chameleon.device.writeJablotronToT55XX(uid, newKey, oldKeys, options) end
 
 ---@param uid Bytes
 ---@param newKey Bytes
 ---@param oldKeys Bytes[]
-function chameleon.device.writeIoProxToT55XX(uid, newKey, oldKeys) end
+---@param options? T55xxWriteOptions
+function chameleon.device.writePacToT55XX(uid, newKey, oldKeys, options) end
 
 ---@param uid Bytes
 ---@param newKey Bytes
 ---@param oldKeys Bytes[]
-function chameleon.device.writeIdteckToT55XX(uid, newKey, oldKeys) end
+---@param options? T55xxWriteOptions
+function chameleon.device.writeIoProxToT55XX(uid, newKey, oldKeys, options) end
+
+---@param uid Bytes
+---@param newKey Bytes
+---@param oldKeys Bytes[]
+---@param options? T55xxWriteOptions
+function chameleon.device.writeIdteckToT55XX(uid, newKey, oldKeys, options) end
 
 ---@param index integer
 ---@param name string
