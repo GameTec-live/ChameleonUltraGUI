@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
+import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
 import 'package:logger/logger.dart';
 
@@ -13,6 +15,11 @@ class FakeSlotDevice extends ChameleonCommunicator {
   final commands = <(ChameleonCommand, List<int>)>[];
   TagType type = TagType.unknown;
   final memory = <int, List<int>>{};
+
+  int activeSlot = 0;
+  final slotTypes = List.generate(8, (_) => SlotTypes());
+  final slotNames = List.generate(8, (_) => SlotNames());
+  final enabledSlots = List.generate(8, (_) => EnabledSlotInfo());
 
   /// Commands to answer with STATUS_PAR_ERR.
   final rejected = <ChameleonCommand>{};
@@ -66,6 +73,35 @@ class FakeSlotDevice extends ChameleonCommunicator {
         type = TagType.values.firstWhere(
           (t) => t.value == (data[1] << 8 | data[2]),
         );
+        if (chameleonTagToFrequency(type) == TagFrequency.hf) {
+          slotTypes[data[0]].hf = type;
+        } else {
+          slotTypes[data[0]].lf = type;
+        }
+      case ChameleonCommand.setActiveSlot:
+        activeSlot = data[0];
+      case ChameleonCommand.getActiveSlot:
+        return [activeSlot];
+      case ChameleonCommand.getSlotInfo:
+        return [
+          for (final slot in slotTypes)
+            for (final type in [slot.hf, slot.lf]) ...u16ToBytes(type.value),
+        ];
+      case ChameleonCommand.getEnabledSlots:
+        return [
+          for (final slot in enabledSlots) ...[
+            slot.hf ? 1 : 0,
+            slot.lf ? 1 : 0,
+          ],
+        ];
+      case ChameleonCommand.getAllSlotNicks:
+        return [
+          for (final slot in slotNames)
+            for (final name in [slot.hf, slot.lf].map(utf8.encode)) ...[
+              name.length,
+              ...name,
+            ],
+        ];
       case ChameleonCommand.mf1LoadBlockData:
         if (data.length % 16 != 1 || data[0] + data.length ~/ 16 > 256) {
           return null;

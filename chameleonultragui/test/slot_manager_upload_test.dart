@@ -33,16 +33,6 @@ class _PausedDevice extends FakeSlotDevice {
     if (cmd == ChameleonCommand.mf1LoadBlockData) await _gate.future;
     return super.sendCmd(cmd, data: data);
   }
-
-  @override
-  Future<List<SlotTypes>> getSlotTagTypes() async =>
-      List.generate(8, (_) => SlotTypes());
-  @override
-  Future<List<EnabledSlotInfo>> getEnabledSlots() async =>
-      List.generate(8, (_) => EnabledSlotInfo());
-  @override
-  Future<List<SlotNames>> getSlotTagNames() async =>
-      List.generate(8, (_) => SlotNames());
 }
 
 /// Like main.dart, which leaves the page when the device disconnects.
@@ -108,6 +98,45 @@ void main() {
       .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
       .value!;
 
+  testWidgets('only the active slot is marked', (tester) async {
+    await openPicker(tester);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    Finder activeIn(String slot) => find.descendant(
+      of: find.widgetWithText(ElevatedButton, slot),
+      matching: find.text('Active'),
+    );
+    expect(activeIn('Slot 1'), findsOneWidget);
+    expect(find.text('Active'), findsOneWidget);
+
+    // Loading a card into another slot moves the mark
+    await tester.tap(find.text('Slot 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Door'));
+    for (var chunk = 0; chunk < 2; chunk++) {
+      await tester.pump(const Duration(seconds: 1));
+      device.release();
+    }
+    await tester.pumpAndSettle();
+    expect(activeIn('Slot 2'), findsOneWidget);
+    expect(find.text('Active'), findsOneWidget);
+  });
+
+  testWidgets('rebuilding the page does not ask the device again', (
+    tester,
+  ) async {
+    await openPicker(tester);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    final sent = device.commands.length;
+
+    tester.view.physicalSize = tester.view.physicalSize * 1.5;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpAndSettle();
+    expect(device.commands, hasLength(sent));
+  });
+
   testWidgets('progress stays local to the page until the upload is done', (
     tester,
   ) async {
@@ -124,7 +153,7 @@ void main() {
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(find.text('Slot 1'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
-    expect(device.names.last, ChameleonCommand.saveSlotNicks);
+    expect(device.names, contains(ChameleonCommand.saveSlotNicks));
     expect(appRebuilds, 1);
   });
 
@@ -168,6 +197,6 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('Disconnected'), findsOneWidget);
-    expect(device.commands, isEmpty);
+    expect(device.names, isNot(contains(ChameleonCommand.setActiveSlot)));
   });
 }

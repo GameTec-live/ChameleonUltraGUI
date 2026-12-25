@@ -934,5 +934,6 @@
   "no_firmware_available": "No firmware available for this device",
   "chameleon_changed": "The connected Chameleon changed. Open the firmware list again.",
   "firmware_update_source": "Firmware update source",
-  "invalid_repository": "Enter a GitHub repository as owner/name"
+  "invalid_repository": "Enter a GitHub repository as owner/name",
+  "active_slot": "Active"
 }

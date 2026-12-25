@@ -207,6 +207,11 @@ String chameleonCardToString(CardSave card, AppLocalizations localizations) {
   return name;
 }
 
+/// Describes what one frequency of a slot holds.
+String slotContentToString(
+        String name, TagType type, AppLocalizations localizations) =>
+    "${name.isEmpty ? localizations.no_name : name} (${chameleonTagToString(type, localizations)})";
+
 TagType numberToChameleonTag(int type) {
   for (var value in TagType.values) {
     if (value.value == type) {

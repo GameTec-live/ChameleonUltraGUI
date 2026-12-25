@@ -1,3 +1,4 @@
+import 'package:chameleonultragui/gui/component/active_slot_label.dart';
 import 'package:chameleonultragui/gui/component/card_list.dart';
 import 'package:chameleonultragui/gui/component/error_page.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/slot/settings.dart';
@@ -36,33 +37,46 @@ class SlotManagerPageState extends State<SlotManagerPage> {
     (_) => SlotNames(),
   );
 
+  int activeSlot = 0;
   int progress = -1;
   int gridPosition = 0;
   bool onlyOneSlot = false;
 
+  /// Pending or finished [loadSlotData]. Not started from [build], as that
+  /// would ask the device again on every rebuild.
+  late Future<void> slotsLoaded;
+
+  @override
+  void initState() {
+    super.initState();
+    slotsLoaded = loadSlotData();
+  }
+
   Future<void> loadSlotData() async {
-    if (progress != -1) {
-      return;
-    }
+    var communicator = context.read<ChameleonGUIState>().communicator!;
 
-    var appState = context.read<ChameleonGUIState>();
-    var localizations = AppLocalizations.of(context)!;
+    usedSlots = await communicator.getSlotTagTypes();
+    enabledSlots = await communicator.getEnabledSlots();
+    slotData = await communicator.getSlotTagNames();
+    activeSlot = await communicator.getActiveSlot();
+  }
 
-    usedSlots = await appState.communicator!.getSlotTagTypes();
-    enabledSlots = await appState.communicator!.getEnabledSlots();
-    slotData = await appState.communicator!.getSlotTagNames();
-
-    for (SlotNames slot in slotData) {
-      slot.hf = slot.hf.isEmpty ? localizations.no_name : slot.hf;
-      slot.lf = slot.lf.isEmpty ? localizations.no_name : slot.lf;
+  /// Ends an upload and shows what the slots hold now.
+  void reloadSlots() {
+    if (mounted) {
+      setState(() {
+        progress = -1;
+        // The builder reports errors, but only listens from the next frame on
+        slotsLoaded = loadSlotData()..ignore();
+      });
     }
   }
 
   void refreshSlot() {
-    setUploadState(-1);
-
-    var appState = context.read<ChameleonGUIState>();
-    appState.changesMade();
+    if (mounted) {
+      reloadSlots();
+      context.read<ChameleonGUIState>().changesMade();
+    }
   }
 
   void setUploadState(int progressBar) {
@@ -89,7 +103,7 @@ class SlotManagerPageState extends State<SlotManagerPage> {
           SnackBar(content: Text("${localizations.error}: $e")));
     }
 
-    setUploadState(-1);
+    reloadSlots();
     appState.changesMade();
   }
 
@@ -134,7 +148,7 @@ class SlotManagerPageState extends State<SlotManagerPage> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
             FutureBuilder(
-              future: loadSlotData(),
+              future: slotsLoaded,
               builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting ||
                     progress != -1) {
@@ -169,6 +183,13 @@ class SlotManagerPageState extends State<SlotManagerPage> {
                                     borderRadius: BorderRadius.circular(18.0),
                                   ),
                                 ),
+                                side: index == activeSlot
+                                    ? WidgetStatePropertyAll(BorderSide(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                        width: 3))
+                                    : null,
                               ),
                               child: Padding(
                                 padding: const EdgeInsets.only(
@@ -190,6 +211,8 @@ class SlotManagerPageState extends State<SlotManagerPage> {
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         ),
+                                        if (index == activeSlot)
+                                          const ActiveSlotLabel(),
                                       ],
                                     ),
                                     const SizedBox(height: 20),
@@ -201,7 +224,10 @@ class SlotManagerPageState extends State<SlotManagerPage> {
                                         const SizedBox(width: 5),
                                         Expanded(
                                             child: Text(
-                                          "${slotData[index].hf} (${chameleonTagToString(usedSlots[index].hf, localizations)})",
+                                          slotContentToString(
+                                              slotData[index].hf,
+                                              usedSlots[index].hf,
+                                              localizations),
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                         ))
@@ -218,7 +244,10 @@ class SlotManagerPageState extends State<SlotManagerPage> {
                                               const SizedBox(width: 5),
                                               Expanded(
                                                   child: Text(
-                                                "${slotData[index].lf} (${chameleonTagToString(usedSlots[index].lf, localizations)})",
+                                                slotContentToString(
+                                                    slotData[index].lf,
+                                                    usedSlots[index].lf,
+                                                    localizations),
                                                 maxLines: 2,
                                                 overflow: TextOverflow.ellipsis,
                                                 softWrap: true,
