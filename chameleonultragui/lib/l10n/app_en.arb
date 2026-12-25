@@ -897,6 +897,8 @@
   "duplicate_card": "Duplicate card",
   "merge_dictionaries": "Merge selected dictionaries",
   "clear_search": "Clear search",
+  "search_cards": "Search cards by name or UID",
+  "no_matching_cards": "No matching cards",
   "scan_for_devices": "Scan for devices",
   "toggle_flashlight": "Toggle flashlight",
   "previous_slot": "Previous slot",

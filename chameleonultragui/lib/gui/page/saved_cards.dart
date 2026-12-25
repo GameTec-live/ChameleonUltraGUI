@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:chameleonultragui/gui/component/card_button.dart';
 import 'package:chameleonultragui/gui/component/element_button.dart';
+import 'package:chameleonultragui/gui/component/saved_card_search.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/card/view.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/dictionary/edit.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/dictionary/view.dart';
@@ -799,6 +800,19 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                 ),
                 icon: const Icon(Icons.arrow_back),
               ),
+        actions: [
+          IconButton(
+            tooltip: localizations.search_cards,
+            onPressed: () => showSearch<void>(
+              context: context,
+              delegate: SavedCardSearchDelegate(
+                onMove: _moveCard,
+                searchFieldLabel: localizations.search_cards,
+              ),
+            ),
+            icon: const Icon(Icons.search),
+          ),
+        ],
       ),
       body: Column(
         children: [
