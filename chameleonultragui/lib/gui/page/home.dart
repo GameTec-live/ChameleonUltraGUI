@@ -1,7 +1,9 @@
+import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/gui/component/error_page.dart';
 import 'package:chameleonultragui/gui/component/battery_tooltip.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/chameleon_settings.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
+import 'package:chameleonultragui/helpers/firmware_update.dart';
 import 'package:chameleonultragui/helpers/flash.dart';
 import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/helpers/github.dart';
@@ -15,213 +17,328 @@ import 'dart:math';
 // Localizations
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 
-class HomePage extends StatefulWidget {
+typedef HomeData = ({
+  List<SlotTypes> slots,
+  int activeSlot,
+  List<int> capabilities,
+  BatteryCharge battery,
+  FirmwareVersion firmware,
+  String commit, // Empty if the firmware is too old to report it
+});
+
+/// Gives every connection its own [HomeView], so nothing read from one device
+/// can be shown for the next one.
+class HomePage extends StatelessWidget {
   const HomePage({super.key});
 
   @override
-  HomePageState createState() => HomePageState();
+  Widget build(BuildContext context) {
+    final communicator =
+        context.select((ChameleonGUIState state) => state.communicator);
+    return communicator == null
+        ? const SizedBox()
+        : HomeView(key: ObjectKey(communicator), communicator: communicator);
+  }
 }
 
-class HomePageState extends State<HomePage> {
-  int selectedSlot = 1;
-  bool isLegacyFirmware = false;
+class HomeView extends StatefulWidget {
+  final ChameleonCommunicator communicator;
+
+  const HomeView({super.key, required this.communicator});
 
   @override
-  void initState() {
-    super.initState();
+  HomeViewState createState() => HomeViewState();
+}
+
+class HomeViewState extends State<HomeView> {
+  // The page can be created several times per connection, warn only once
+  static ChameleonCommunicator? _legacyWarningShownFor;
+
+  Future<HomeData>? _data;
+  bool _visible = false;
+  bool _checkingForUpdates = false;
+  bool isReaderDeviceMode = false;
+
+  /// Loads when the page is opened. If it is kept alive while hidden (by
+  /// [Visibility] or [IndexedStack]), it also reloads when shown again, as
+  /// other pages can edit slots or change the device mode in the meantime.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = Visibility.of(context);
+    if (visible && !_visible) {
+      _data = loadData();
+    }
+    _visible = visible;
   }
 
-  Future<((Icon, BatteryCharge), String, List<String>, bool, bool)>
-      getFutureData() async {
-    var appState = context.read<ChameleonGUIState>();
-    List<SlotTypes> slotTypes = [];
-    try {
-      slotTypes = await appState.communicator!.getSlotTagTypes();
-    } catch (e) {
-      appState.log!.e(e);
+  Future<HomeData> loadData() async {
+    final appState = context.read<ChameleonGUIState>();
+    final communicator = widget.communicator;
+
+    // Runs one command. Without a fallback, its failure fails the whole load.
+    Future<T> query<T>(Future<T> Function() command, {T? fallback}) async {
+      if (!mounted) {
+        // The connector may already belong to the next connection
+        throw StateError('Home page was closed');
+      }
+      try {
+        return await command();
+      } catch (e) {
+        if (fallback == null) rethrow;
+        appState.log?.e(e);
+        return fallback;
+      }
     }
 
-    return (
-      await getBatteryInfo(),
-      await getUsedSlotsOut8(slotTypes),
-      await getVersion(),
-      await isReaderDeviceMode(),
-      await areCapabilitiesSupported()
-    );
+    try {
+      final slots = await query(communicator.getSlotTagTypes,
+          fallback: <SlotTypes>[]);
+      final activeSlot = await query(communicator.getActiveSlot, fallback: 0);
+      final capabilities =
+          await query(communicator.getDeviceCapabilities, fallback: <int>[]);
+      final battery = await query(
+          () => communicator.getBatteryCharge(capabilities: capabilities),
+          fallback: BatteryCharge(percent: 0, voltage: 0));
+      final firmware = await query(communicator.getFirmwareVersion);
+      final commit = await query(communicator.getGitCommitHash, fallback: '');
+      isReaderDeviceMode = await query(communicator.isReaderDeviceMode);
+
+      if (firmware.legacyProtocol &&
+          mounted &&
+          _legacyWarningShownFor != communicator) {
+        _legacyWarningShownFor = communicator;
+        showLegacyFirmwareDialog();
+      }
+
+      return (
+        slots: slots,
+        activeSlot: activeSlot,
+        capabilities: capabilities,
+        battery: battery,
+        firmware: firmware,
+        commit: commit,
+      );
+    } catch (e) {
+      if (mounted) {
+        appState.log?.e(e);
+        await appState.disconnect();
+      }
+      rethrow;
+    }
   }
 
-  Future<bool> areCapabilitiesSupported() async {
+  bool areCapabilitiesSupported(List<int> capabilities) {
     // Checks that firmware supports all functions of current app
     // If not, prompt user to update firmware (as outdated firmware might break app)
 
     int ultraCapability = ChameleonCommand.mf0UlcAuth.value;
     int liteCapability = ChameleonCommand.setIdteckEmulatorID.value;
 
-    var appState = context.read<ChameleonGUIState>();
-    List<int> capabilities;
-    try {
-      capabilities = await appState.communicator!.getDeviceCapabilities();
-    } catch (_) {
-      return false;
-    }
-
-    if (appState.connector!.device == ChameleonDevice.ultra &&
-        !capabilities.contains(ultraCapability)) {
-      return false;
-    }
-
-    if (appState.connector!.device == ChameleonDevice.lite &&
-        !capabilities.contains(liteCapability)) {
-      return false;
-    }
-
-    return true;
+    return switch (context.read<ChameleonGUIState>().connector!.device) {
+      ChameleonDevice.ultra => capabilities.contains(ultraCapability),
+      ChameleonDevice.lite => capabilities.contains(liteCapability),
+      ChameleonDevice.none => true,
+    };
   }
 
-  Future<(Icon, BatteryCharge)> getBatteryInfo() async {
+  IconData getBatteryIcon(int percent) => switch (percent) {
+        > 98 => Icons.battery_full,
+        > 87 => Icons.battery_6_bar,
+        > 75 => Icons.battery_5_bar,
+        > 62 => Icons.battery_4_bar,
+        > 50 => Icons.battery_3_bar,
+        > 37 => Icons.battery_2_bar,
+        > 10 => Icons.battery_1_bar,
+        > 3 => Icons.battery_0_bar,
+        > 0 => Icons.battery_alert,
+        _ => Icons.battery_unknown,
+      };
+
+  String getUsedSlotsOut8(List<SlotTypes> slots) => slots.isEmpty
+      ? AppLocalizations.of(context)!.unknown
+      : slots.where((slot) => slot.notMatch()).length.toString();
+
+  String getVersion(HomeData data) =>
+      "${numToVerCode(data.firmware.version)} (${data.commit.isEmpty ? AppLocalizations.of(context)!.outdated_fw : data.commit})";
+
+  void showLegacyFirmwareDialog() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        var localizations = AppLocalizations.of(context)!;
+        return AlertDialog(
+          title: Text(localizations.outdated_protocol),
+          content: SingleChildScrollView(
+            child: ListBody(
+              children: <Widget>[
+                Text(localizations.outdated_protocol_description_1),
+                Text(localizations.outdated_protocol_description_2),
+                Text(localizations.outdated_protocol_description_3),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              child: Text(localizations.update),
+              onPressed: () {
+                Navigator.of(context).pop();
+                flashLatestFirmware();
+              },
+            ),
+            TextButton(
+              child: Text(localizations.skip),
+              onPressed: () {
+                Navigator.of(context).pop();
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void showMessage(ScaffoldMessengerState scaffoldMessenger,
+      AppLocalizations localizations, String message) {
+    scaffoldMessenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        action: SnackBarAction(label: localizations.close, onPressed: () {}),
+      ));
+  }
+
+  /// Compares the installed firmware with the latest one and offers to flash
+  /// it. Nothing is flashed without confirmation.
+  Future<void> checkForUpdates(HomeData data) async {
+    if (_checkingForUpdates) return;
+    _checkingForUpdates = true;
+    try {
+      if (await confirmUpdate(data)) {
+        await flashLatestFirmware();
+      }
+    } finally {
+      _checkingForUpdates = false;
+    }
+  }
+
+  Future<bool> confirmUpdate(HomeData data) async {
     var appState = context.read<ChameleonGUIState>();
-    var icon = const Icon(Icons.battery_unknown);
-    BatteryCharge battery = BatteryCharge(percent: 0, voltage: 0);
+    var localizations = AppLocalizations.of(context)!;
+    var scaffoldMessenger = ScaffoldMessenger.of(context);
+    final repository =
+        appState.sharedPreferencesProvider.getFirmwareRepository();
+    String latestCommit;
+    String installedCommit = data.commit;
 
     try {
-      battery = await appState.communicator!.getBatteryCharge();
+      latestCommit =
+          await latestAvailableCommit(appState.connector!.device, repository);
+    } catch (e) {
+      showMessage(
+          scaffoldMessenger, localizations, '${localizations.update_error}: $e');
+      return false;
+    }
+
+    if (latestCommit.isEmpty) {
+      showMessage(
+          scaffoldMessenger, localizations, localizations.update_check_failed);
+      return false;
+    }
+
+    try {
+      installedCommit = await resolveCommit(installedCommit, repository);
     } catch (_) {}
 
-    if (battery.percent > 98) {
-      icon = const Icon(Icons.battery_full);
-    } else if (battery.percent > 87) {
-      icon = const Icon(Icons.battery_6_bar);
-    } else if (battery.percent > 75) {
-      icon = const Icon(Icons.battery_5_bar);
-    } else if (battery.percent > 62) {
-      icon = const Icon(Icons.battery_4_bar);
-    } else if (battery.percent > 50) {
-      icon = const Icon(Icons.battery_3_bar);
-    } else if (battery.percent > 37) {
-      icon = const Icon(Icons.battery_2_bar);
-    } else if (battery.percent > 10) {
-      icon = const Icon(Icons.battery_1_bar);
-    } else if (battery.percent > 3) {
-      icon = const Icon(Icons.battery_0_bar);
-    } else if (battery.percent > 0) {
-      icon = const Icon(Icons.battery_alert);
+    appState.log?.i(
+        "Latest commit: $latestCommit, current commit $installedCommit");
+
+    if (!mounted) return false;
+
+    if (installedCommit.isNotEmpty &&
+        latestCommit.startsWith(installedCommit)) {
+      showMessage(
+          scaffoldMessenger,
+          localizations,
+          localizations
+              .up_to_date(chameleonDeviceName(appState.connector!.device)));
+      return false;
     }
 
-    return (icon, battery);
-  }
+    final isOlder =
+        await isOlderCommit(installedCommit, latestCommit, repository);
+    if (!mounted) return false;
 
-  Future<String> getUsedSlotsOut8(List<SlotTypes> slotTypes) async {
-    int usedSlotsOut8 = 0;
-
-    if (slotTypes.isEmpty) {
-      return AppLocalizations.of(context)!.unknown;
-    }
-
-    for (int i = 0; i < 8; i++) {
-      if (slotTypes[i].notMatch()) {
-        usedSlotsOut8++;
-      }
-    }
-    return usedSlotsOut8.toString();
-  }
-
-  Future<List<String>> getVersion() async {
-    var appState = context.read<ChameleonGUIState>();
-
-    String commitHash = "";
-    var firmware = await appState.communicator!.getFirmwareVersion();
-    isLegacyFirmware = firmware.legacyProtocol;
-    String firmwareVersion = numToVerCode(firmware.version);
-
-    try {
-      commitHash = await appState.communicator!.getGitCommitHash();
-    } catch (_) {}
-
-    if (commitHash.isEmpty) {
-      if (mounted) {
-        commitHash = AppLocalizations.of(context)!.outdated_fw;
-      } else {
-        commitHash = "Outdated FW";
-      }
-    }
-
-    if (mounted && isLegacyFirmware) {
-      var localizations = AppLocalizations.of(context)!;
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (BuildContext context) {
-          return AlertDialog(
-            title: Text(localizations.outdated_protocol),
+    return await showDialog<bool>(
+          context: context,
+          builder: (BuildContext context) => AlertDialog(
+            title: Text(localizations.update_firmware_title),
             content: SingleChildScrollView(
               child: ListBody(
-                children: <Widget>[
-                  Text(localizations.outdated_protocol_description_1),
-                  Text(localizations.outdated_protocol_description_2),
-                  Text(localizations.outdated_protocol_description_3),
+                children: [
+                  Text(localizations.installed_firmware(getVersion(data))),
+                  Text(localizations.available_firmware(
+                      latestCommit.characters.take(7).string)),
+                  if (!isOlder) ...[
+                    const SizedBox(height: 16),
+                    Text(localizations.unrecognized_firmware_warning(repository)),
+                  ],
                 ],
               ),
             ),
-            actions: <Widget>[
+            actions: [
               TextButton(
-                child: Text(localizations.update),
-                onPressed: () async {
-                  Navigator.of(context).pop();
-                  var localizations = AppLocalizations.of(context)!;
-                  var scaffoldMessenger = ScaffoldMessenger.of(context);
-                  var snackBar = SnackBar(
-                    content: Text(localizations.downloading_fw(
-                        chameleonDeviceName(appState.connector!.device))),
-                    action: SnackBarAction(
-                      label: localizations.close,
-                      onPressed: () {
-                        scaffoldMessenger.hideCurrentSnackBar();
-                      },
-                    ),
-                  );
-
-                  scaffoldMessenger.showSnackBar(snackBar);
-                  await flashFirmware(appState,
-                      scaffoldMessenger: scaffoldMessenger);
-                },
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(localizations.cancel),
               ),
               TextButton(
-                child: Text(localizations.skip),
-                onPressed: () {
-                  Navigator.of(context).pop();
-                },
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(localizations.update),
               ),
             ],
-          );
-        },
-      );
-    }
-
-    return ["$firmwareVersion ($commitHash)", commitHash];
+          ),
+        ) ??
+        false;
   }
 
-  Future<bool> isReaderDeviceMode() async {
+  Future<void> flashLatestFirmware() async {
+    // The device can disconnect while a dialog is still asking
+    if (!mounted) return;
+
     var appState = context.read<ChameleonGUIState>();
-    return await appState.communicator!.isReaderDeviceMode();
+    var localizations = AppLocalizations.of(context)!;
+    var scaffoldMessenger = ScaffoldMessenger.of(context);
+
+    showMessage(
+        scaffoldMessenger,
+        localizations,
+        localizations
+            .downloading_fw(chameleonDeviceName(appState.connector!.device)));
+    try {
+      await flashFirmware(appState, scaffoldMessenger: scaffoldMessenger);
+    } catch (e) {
+      showMessage(
+          scaffoldMessenger, localizations, '${localizations.update_error}: $e');
+    }
+  }
+
+  Future<void> toggleReaderDeviceMode() async {
+    final readerMode = !isReaderDeviceMode;
+    await widget.communicator.setReaderDeviceMode(readerMode);
+    if (mounted) {
+      setState(() => isReaderDeviceMode = readerMode);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     var appState = context.read<ChameleonGUIState>();
     var localizations = AppLocalizations.of(context)!;
-    var scaffoldMessenger = ScaffoldMessenger.of(context);
     return FutureBuilder(
-        future: getFutureData(),
-        builder: (BuildContext context, AsyncSnapshot snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return Scaffold(
-              appBar: AppBar(
-                title: Text(localizations.home),
-              ),
-              body: const Center(child: CircularProgressIndicator()),
-            );
-          } else if (snapshot.hasError) {
-            appState.disconnect();
+        future: _data,
+        builder: (BuildContext context, AsyncSnapshot<HomeData> snapshot) {
+          if (snapshot.hasError) {
             return Scaffold(
               appBar: AppBar(
                 title: Text(localizations.home),
@@ -230,13 +347,12 @@ class HomePageState extends State<HomePage> {
                   child: ErrorPage(errorMessage: snapshot.error.toString())),
             );
           } else {
-            final (
-              batteryInfo,
-              usedSlots,
-              fwVersion,
-              isReaderDeviceMode,
-              areCapabilitiesSupported,
-            ) = snapshot.data;
+            // Null while loading, a reload must not keep showing old data
+            final data = snapshot.connectionState == ConnectionState.done
+                ? snapshot.data
+                : null;
+            final battery =
+                data?.battery ?? BatteryCharge(percent: 0, voltage: 0);
 
             return Scaffold(
               appBar: AppBar(
@@ -287,8 +403,8 @@ class HomePageState extends State<HomePage> {
                                     ? Icons.bluetooth
                                     : Icons.usb),
                                 BatteryTooltip(
-                                  battery: batteryInfo.$2,
-                                  child: batteryInfo.$1,
+                                  battery: battery,
+                                  child: Icon(getBatteryIcon(battery.percent)),
                                 ),
                               ],
                             ),
@@ -311,17 +427,20 @@ class HomePageState extends State<HomePage> {
                       ],
                     ),
                     const SizedBox(height: 20),
-                    Text("${localizations.used_slots}: $usedSlots/8",
+                    Text("${localizations.used_slots}: ${data == null ? "…" : getUsedSlotsOut8(data.slots)}/8",
                         style: TextStyle(
                           fontSize: min(
                             MediaQuery.of(context).size.width / 35,
                             MediaQuery.of(context).size.height / 20,
                           ),
                         )),
-                    const FittedBox(
+                    FittedBox(
                         alignment: Alignment.center,
                         fit: BoxFit.scaleDown,
-                        child: SlotChanger()),
+                        child: SlotChanger(
+                            key: ObjectKey(data?.slots),
+                            slots: data?.slots,
+                            activeSlot: data?.activeSlot ?? 0)),
                     Expanded(
                       child: FractionallySizedBox(
                         widthFactor: 0.4,
@@ -346,7 +465,7 @@ class HomePageState extends State<HomePage> {
                                   MediaQuery.of(context).size.height / 30,
                                 ),
                               )),
-                          Text(fwVersion[0],
+                          Text(data == null ? "…" : getVersion(data),
                               style: TextStyle(
                                 fontSize: min(
                                   MediaQuery.of(context).size.width / 50,
@@ -356,96 +475,9 @@ class HomePageState extends State<HomePage> {
                           Padding(
                             padding: const EdgeInsets.all(4.0),
                             child: IconButton(
-                              onPressed: () async {
-                                SnackBar snackBar;
-                                String latestCommit;
-
-                                try {
-                                  latestCommit = await latestAvailableCommit(
-                                      appState.connector!.device,
-                                      appState.sharedPreferencesProvider
-                                          .getFirmwareRepository());
-                                } catch (e) {
-                                  if (context.mounted) {
-                                    scaffoldMessenger.hideCurrentSnackBar();
-                                    snackBar = SnackBar(
-                                      content: Text(
-                                          '${localizations.update_error}: ${e.toString()}'),
-                                      action: SnackBarAction(
-                                        label: localizations.close,
-                                        onPressed: () {},
-                                      ),
-                                    );
-
-                                    scaffoldMessenger.showSnackBar(snackBar);
-                                  }
-                                  return;
-                                }
-
-                                try {
-                                  fwVersion[1] = await resolveCommit(
-                                      fwVersion[1],
-                                      appState.sharedPreferencesProvider
-                                          .getFirmwareRepository());
-                                } catch (_) {}
-
-                                appState.log!.i(
-                                    "Latest commit: $latestCommit, current commit ${fwVersion[1]}");
-
-                                if (latestCommit.isEmpty) {
-                                  return;
-                                }
-
-                                if (latestCommit.startsWith(fwVersion[1]) &&
-                                    context.mounted) {
-                                  snackBar = SnackBar(
-                                    content: Text(localizations.up_to_date(
-                                        chameleonDeviceName(
-                                            appState.connector!.device))),
-                                    action: SnackBarAction(
-                                      label: localizations.close,
-                                      onPressed: () {},
-                                    ),
-                                  );
-
-                                  scaffoldMessenger.showSnackBar(snackBar);
-                                } else if (context.mounted) {
-                                  snackBar = SnackBar(
-                                    content: Text(localizations.downloading_fw(
-                                        chameleonDeviceName(
-                                            appState.connector!.device))),
-                                    action: SnackBarAction(
-                                      label: localizations.close,
-                                      onPressed: () {
-                                        scaffoldMessenger.hideCurrentSnackBar();
-                                      },
-                                    ),
-                                  );
-
-                                  scaffoldMessenger.showSnackBar(snackBar);
-                                  try {
-                                    await flashFirmware(appState,
-                                        scaffoldMessenger: scaffoldMessenger);
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      scaffoldMessenger.hideCurrentSnackBar();
-                                      snackBar = SnackBar(
-                                        content: Text(
-                                            '${localizations.update_error}: ${e.toString()}'),
-                                        action: SnackBarAction(
-                                          label: localizations.close,
-                                          onPressed: () {
-                                            scaffoldMessenger
-                                                .hideCurrentSnackBar();
-                                          },
-                                        ),
-                                      );
-
-                                      scaffoldMessenger.showSnackBar(snackBar);
-                                    }
-                                  }
-                                }
-                              },
+                              onPressed: data == null
+                                  ? null
+                                  : () => checkForUpdates(data),
                               tooltip: localizations.check_updates,
                               icon: const Icon(Icons.update),
                             ),
@@ -480,7 +512,8 @@ class HomePageState extends State<HomePage> {
                           ],
                         ),
                       ),
-                    if (!areCapabilitiesSupported &&
+                    if (data != null &&
+                        !areCapabilitiesSupported(data.capabilities) &&
                         appState.connector!.portName != "Demo")
                       Container(
                         height: 48,
@@ -507,27 +540,7 @@ class HomePageState extends State<HomePage> {
                               ),
                             ),
                             TextButton(
-                              onPressed: () async {
-                                var localizations =
-                                    AppLocalizations.of(context)!;
-                                var scaffoldMessenger =
-                                    ScaffoldMessenger.of(context);
-                                var snackBar = SnackBar(
-                                  content: Text(localizations.downloading_fw(
-                                      chameleonDeviceName(
-                                          appState.connector!.device))),
-                                  action: SnackBarAction(
-                                    label: localizations.close,
-                                    onPressed: () {
-                                      scaffoldMessenger.hideCurrentSnackBar();
-                                    },
-                                  ),
-                                );
-
-                                scaffoldMessenger.showSnackBar(snackBar);
-                                await flashFirmware(appState,
-                                    scaffoldMessenger: scaffoldMessenger);
-                              },
+                              onPressed: () => checkForUpdates(data),
                               child: Text(localizations.update),
                             ),
                           ],
@@ -538,41 +551,29 @@ class HomePageState extends State<HomePage> {
                       child: Row(
                         children: [
                           const Spacer(),
-                          (isReaderDeviceMode)
-                              ? Padding(
-                                  padding: const EdgeInsets.all(8.0),
-                                  child: IconButton(
-                                    onPressed: () async {
-                                      await appState.communicator!
-                                          .setReaderDeviceMode(false);
-                                      setState(() {});
-                                      appState.changesMade();
-                                    },
-                                    tooltip: localizations.emulator_mode,
-                                    icon: const Icon(Icons.nfc_sharp),
-                                  ),
-                                )
-                              : Padding(
-                                  padding: const EdgeInsets.all(8.0),
-                                  child: IconButton(
-                                    onPressed: () async {
-                                      await appState.communicator!
-                                          .setReaderDeviceMode(true);
-                                      setState(() {});
-                                      appState.changesMade();
-                                    },
-                                    tooltip: localizations.reader_mode,
-                                    icon: const Icon(Icons.barcode_reader),
-                                  ),
-                                ),
+                          Padding(
+                            padding: const EdgeInsets.all(8.0),
+                            child: IconButton(
+                              onPressed:
+                                  data == null ? null : toggleReaderDeviceMode,
+                              tooltip: isReaderDeviceMode
+                                  ? localizations.emulator_mode
+                                  : localizations.reader_mode,
+                              icon: Icon(isReaderDeviceMode
+                                  ? Icons.nfc_sharp
+                                  : Icons.barcode_reader),
+                            ),
+                          ),
                           Padding(
                             padding: const EdgeInsets.all(8.0),
                             child: IconButton(
                               tooltip: localizations.device_settings,
-                              onPressed: () => showDialog<String>(
-                                  context: context,
-                                  builder: (BuildContext dialogContext) =>
-                                      const ChameleonSettings()),
+                              onPressed: data == null
+                                  ? null
+                                  : () => showDialog<String>(
+                                      context: context,
+                                      builder: (BuildContext dialogContext) =>
+                                          const ChameleonSettings()),
                               icon: const Icon(Icons.settings),
                             ),
                           ),

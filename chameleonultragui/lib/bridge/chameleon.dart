@@ -1029,11 +1029,12 @@ class ChameleonCommunicator {
     return slots;
   }
 
-  Future<BatteryCharge> getBatteryCharge() async {
+  /// Pass [capabilities] if they are already known to save querying them.
+  Future<BatteryCharge> getBatteryCharge({List<int>? capabilities}) async {
     // Older firmware may not support the capability query or extended command.
     var extended = false;
     try {
-      extended = (await getDeviceCapabilities()).contains(
+      extended = (capabilities ?? await getDeviceCapabilities()).contains(
         ChameleonCommand.getBatteryChargeEx.value,
       );
     } catch (_) {}

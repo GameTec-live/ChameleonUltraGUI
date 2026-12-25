@@ -54,6 +54,36 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
     return settings;
   }
 
+  /// Asks before flashing. Also false if the device was disconnected or
+  /// swapped while asking.
+  Future<bool> confirmFlash(
+      BuildContext context, ChameleonGUIState appState, String title) async {
+    final communicator = appState.communicator;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) {
+        final localizations = AppLocalizations.of(context)!;
+        return AlertDialog(
+          title: Text(title),
+          content: Text(localizations.flash_confirmation),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(localizations.cancel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(localizations.flash),
+            ),
+          ],
+        );
+      },
+    );
+    return confirmed == true &&
+        communicator != null &&
+        appState.communicator == communicator;
+  }
+
   Future<void> flashWithProgress(
       ChameleonGUIState appState,
       ScaffoldMessengerState scaffoldMessenger,
@@ -154,6 +184,11 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
                         fit: BoxFit.scaleDown,
                         child: ElevatedButton(
                             onPressed: () async {
+                              if (!await confirmFlash(buildContext, appState,
+                                      localizations.flash_via_dfu) ||
+                                  !buildContext.mounted) {
+                                return;
+                              }
                               Navigator.pop(buildContext);
                               await flashWithProgress(
                                   appState, scaffoldMessenger, localizations);
@@ -235,6 +270,11 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
                         fit: BoxFit.scaleDown,
                         child: ElevatedButton(
                             onPressed: () async {
+                              if (!await confirmFlash(buildContext, appState,
+                                      localizations.flash_zip_dfu) ||
+                                  !buildContext.mounted) {
+                                return;
+                              }
                               Navigator.pop(buildContext);
                               try {
                                 await flashFirmwareZip(appState,
