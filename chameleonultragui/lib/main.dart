@@ -46,6 +46,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final sharedPreferencesProvider = SharedPreferencesProvider();
   await sharedPreferencesProvider.load();
+  sharedPreferencesProvider.flushLogLinesOnExit();
   final sync = SyncService(sharedPreferencesProvider.preferences);
   sharedPreferencesProvider.onLocalChange = sync.localChanged;
   sync.start();

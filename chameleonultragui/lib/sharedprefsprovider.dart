@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:ui' show AppExitResponse;
 import 'dart:typed_data';
 import 'dart:convert';
 import 'package:chameleonultragui/helpers/colors.dart' as colors;
@@ -405,6 +408,12 @@ class SharedPreferencesProvider extends ChangeNotifier {
 
   late SharedPreferences _sharedPreferences;
 
+  /// Debug log lines, including those not written to preferences yet.
+  late Queue<String> _logLines;
+
+  /// Runs while there are unwritten log lines.
+  Timer? _logFlushTimer;
+
   /// Called after synced settings or data changed locally (see `lib/sync`).
   VoidCallback? onLocalChange;
 
@@ -412,6 +421,8 @@ class SharedPreferencesProvider extends ChangeNotifier {
 
   Future<void> load() async {
     _sharedPreferences = await SharedPreferences.getInstance();
+    _logLines = Queue.of(
+        _sharedPreferences.getStringList('debug_logging_value') ?? []);
   }
 
   /// Sync state holds device secrets; it never leaves via settings export.
@@ -601,25 +612,45 @@ class SharedPreferencesProvider extends ChangeNotifier {
     _sharedPreferences.setBool('debug_logging', value);
   }
 
+  /// Lines are written in batches: every preference write can rewrite the whole
+  /// preferences file, which is too slow to do for each line.
   void addLogLine(String value) {
-    List<String> rows =
-        _sharedPreferences.getStringList('debug_logging_value') ?? [];
-    rows.add(value);
-
-    if (rows.length > 5000) {
-      rows.removeAt(0);
+    _logLines.add(value);
+    if (_logLines.length > 5000) {
+      _logLines.removeFirst();
     }
-
-    _sharedPreferences.setStringList('debug_logging_value', rows);
+    _logFlushTimer ??= Timer(const Duration(seconds: 1), flushLogLines);
   }
+
+  /// Writes pending log lines now instead of waiting for the timer.
+  Future<void> flushLogLines() async {
+    if (_logFlushTimer != null) {
+      await _writeLogLines();
+    }
+  }
+
+  Future<void> _writeLogLines() async {
+    _logFlushTimer?.cancel();
+    _logFlushTimer = null;
+    await _sharedPreferences.setStringList(
+        'debug_logging_value', _logLines.toList());
+  }
+
+  /// Flushes log lines when the app goes to the background or is closed.
+  AppLifecycleListener flushLogLinesOnExit() => AppLifecycleListener(
+        onHide: flushLogLines,
+        onExitRequested: () async {
+          await flushLogLines();
+          return AppExitResponse.exit;
+        },
+      );
 
   void clearLogLines() {
-    _sharedPreferences.setStringList('debug_logging_value', []);
+    _logLines.clear();
+    _writeLogLines();
   }
 
-  List<String> getLogLines() {
-    return _sharedPreferences.getStringList('debug_logging_value') ?? [];
-  }
+  List<String> getLogLines() => _logLines.toList();
 
   String dumpSettingsToJson() {
     Map<String, dynamic> settingsMap = {};
