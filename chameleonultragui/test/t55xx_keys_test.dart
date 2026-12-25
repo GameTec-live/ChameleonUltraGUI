@@ -15,6 +15,12 @@ void main() {
     expect(tail.length % 4, 0);
   });
 
+  test('no old keys: the new key is sent as one, the firmware needs at least one', () {
+    expect(bytesToHex(buildT55xxKeyTail(newKey, [])), "1122334411223344");
+    expect(bytesToHex(buildT55xxKeyTail(newKey, [], setPassword: true)),
+        "112233441122334402");
+  });
+
   test('no password: trailing 0x01', () {
     final tail = buildT55xxKeyTail(newKey, oldKeys, setPassword: false);
 

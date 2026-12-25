@@ -40,6 +40,9 @@ List<Uint8List> t55xxOldKeys(String currentKey, {required bool passwordOptIn}) {
 ///
 /// Leave [setPassword] null for firmware without the flags byte: it always turns password
 /// mode on with [newKey].
+///
+/// The firmware rejects a request without an old key. With an empty [oldKeys], as plugins
+/// may pass, [newKey] is sent as the only one: the firmware tries it anyway.
 Uint8List buildT55xxKeyTail(
   Uint8List newKey,
   List<Uint8List> oldKeys, {
@@ -47,7 +50,7 @@ Uint8List buildT55xxKeyTail(
 }) {
   return Uint8List.fromList([
     ...newKey,
-    for (final key in oldKeys) ...key,
+    for (final key in oldKeys.isEmpty ? [newKey] : oldKeys) ...key,
     if (setPassword != null)
       setPassword ? t55xxWriteFlagSetPassword : t55xxWriteFlagNoPassword,
   ]);
