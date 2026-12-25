@@ -10,6 +10,10 @@ abstract interface class SyncSource {
 
   /// Inserts, replaces or (with `null`) deletes one record.
   void write(String collection, String id, String? json);
+
+  /// [write] for many records, as `collection -> id -> JSON string or null`.
+  /// Malformed values throw before anything is written.
+  void writeAll(Map<String, Map<String, String?>> changes);
 }
 
 /// Settings that follow the user across devices. Everything else (sidebar
@@ -73,38 +77,65 @@ class PreferencesSource implements SyncSource {
   }
 
   @override
-  void write(String collection, String id, String? json) {
-    if (_listCollections[collection] case final pref?) {
-      final items = _prefs.getStringList(pref) ?? [];
-      final index = items.indexWhere((item) => _id(item) == id);
-      if (json == null) {
-        if (index >= 0) items.removeAt(index);
-      } else if (index >= 0) {
-        items[index] = json;
-      } else {
+  void write(String collection, String id, String? json) => writeAll({
+    collection: {id: json},
+  });
+
+  /// Collects the new value of every affected preference first, then writes
+  /// each one once: some platforms rewrite the whole settings file per write.
+  @override
+  void writeAll(Map<String, Map<String, String?>> changes) {
+    final updates = <String, Object?>{};
+    final internal = _internal();
+    for (final MapEntry(key: collection, value: records) in changes.entries) {
+      if (_listCollections[collection] case final pref?) {
+        updates[pref] = _updatedList(pref, records);
+      } else if (collection == 'settings') {
+        for (final MapEntry(key: id, value: json) in records.entries) {
+          if (!syncedSettings.contains(id)) continue;
+          updates[id] = json == null ? null : jsonDecode(json);
+        }
+      } else if (internalCollections.contains(collection)) {
+        internal[collection] = {
+          ...?internal[collection] as Map<String, dynamic>?,
+          ...records,
+        }..removeWhere((_, json) => json == null);
+        updates[_internalKey] = jsonEncode(internal);
+      }
+    }
+    updates.forEach(_set);
+  }
+
+  /// The items of a list preference with [records] replaced in place,
+  /// removed or appended.
+  List<String> _updatedList(String pref, Map<String, String?> records) {
+    final pending = Map.of(records);
+    final items = <String>[];
+    for (final item in _prefs.getStringList(pref) ?? const <String>[]) {
+      final id = _id(item);
+      if (!pending.containsKey(id)) {
+        items.add(item);
+      } else if (pending.remove(id) case final json?) {
         items.add(json);
       }
-      _prefs.setStringList(pref, items);
-    } else if (collection == 'settings' && syncedSettings.contains(id)) {
-      switch (json == null ? null : jsonDecode(json)) {
-        case null:
-          _prefs.remove(id);
-        case final bool value:
-          _prefs.setBool(id, value);
-        case final int value:
-          _prefs.setInt(id, value);
-        case final double value:
-          _prefs.setDouble(id, value);
-        case final String value:
-          _prefs.setString(id, value);
-      }
-    } else if (internalCollections.contains(collection)) {
-      final internal = _internal();
-      final records = (internal[collection] as Map<String, dynamic>? ?? {})
-        ..remove(id);
-      if (json != null) records[id] = json;
-      internal[collection] = records;
-      _prefs.setString(_internalKey, jsonEncode(internal));
+    }
+    return items..addAll(pending.values.nonNulls);
+  }
+
+  void _set(String key, Object? value) {
+    switch (value) {
+      case null:
+        _prefs.remove(key);
+      case final bool value:
+        _prefs.setBool(key, value);
+      case final int value:
+        _prefs.setInt(key, value);
+      case final double value:
+        _prefs.setDouble(key, value);
+      case final String value:
+        _prefs.setString(key, value);
+      case final List<String> value:
+        _prefs.setStringList(key, value);
     }
   }
 

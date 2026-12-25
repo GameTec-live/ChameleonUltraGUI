@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import 'backend.dart';
 import 'crypto.dart';
+import 'request.dart';
 
 /// Stores a vault in a WebDAV folder:
 ///
@@ -44,11 +45,13 @@ class WebDavBackend implements SyncBackend {
     Object? body,
     Map<String, String> headers = const {},
   }) async {
-    final request = http.Request(method, _base.resolve(path))
-      ..headers.addAll({'Authorization': _auth, ...headers});
-    if (body is String) request.body = body;
-    if (body is List<int>) request.bodyBytes = body;
-    final response = await http.Response.fromStream(await _http.send(request));
+    final response = await sendRequest(
+      _http,
+      method,
+      _base.resolve(path),
+      headers: {'Authorization': _auth, ...headers},
+      body: body,
+    );
     if (response.statusCode == 401 || response.statusCode == 403) {
       throw SyncException('unauthorized', response.statusCode);
     }

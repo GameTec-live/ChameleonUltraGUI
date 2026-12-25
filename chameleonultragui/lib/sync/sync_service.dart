@@ -163,6 +163,7 @@ class SyncService extends ChangeNotifier {
       ledger: ledgerJson == null
           ? SyncLedger({})
           : SyncLedger.fromJson(jsonDecode(ledgerJson)),
+      onApplied: _saveLedger,
     );
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     status = SyncStatus.idle;
@@ -295,12 +296,13 @@ class SyncService extends ChangeNotifier {
     // Filled as remote data is applied, also when the round fails later.
     final changed = <String>{};
     try {
-      // Timestamp local edits before any request can fail (see engine.sync).
-      engine.scan();
       // Without server enforcement nothing rejects stale keys, so check
       // every time. Otherwise once per start: a rotation whose device died
       // before saving the new keys is finished here.
       if (!_backend!.capabilities.serverEnforced || !_keysChecked) {
+        // Timestamp local edits before any request can fail; engine.sync
+        // starts with the same scan.
+        engine.scan();
         await _refreshKeychain();
         _keysChecked = true;
       }
@@ -333,9 +335,13 @@ class SyncService extends ChangeNotifier {
     if (enabled) notifyListeners();
   }
 
+  /// Persists the ledger, unless nothing changed: idle rounds write nothing.
   void _saveLedger() {
     if (_engine case final engine?) {
-      _prefs.setString(_ledgerKey, jsonEncode(engine.ledger.toJson()));
+      final json = jsonEncode(engine.ledger.toJson());
+      if (json != _prefs.getString(_ledgerKey)) {
+        _prefs.setString(_ledgerKey, json);
+      }
     }
   }
 

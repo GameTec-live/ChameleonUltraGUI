@@ -7,6 +7,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'backend.dart';
 import 'crypto.dart';
+import 'request.dart';
 
 /// Client for the sync server protocol (`sync/PROTOCOL.md`), shared by the
 /// Cloudflare Worker and the self-hosted Rust server.
@@ -24,7 +25,13 @@ class ServerBackend implements SyncBackend {
   /// `GET /v1/info`; empty for older servers without the endpoint. Fails
   /// when rate limited, so a closed signup is never mistaken for an open one.
   static Future<ServerInfo> info(Uri url) async {
-    final response = await http.get(_api(url, 'info'));
+    final client = http.Client();
+    final http.Response response;
+    try {
+      response = await sendRequest(client, 'GET', _api(url, 'info'));
+    } finally {
+      client.close();
+    }
     if (response.statusCode == 429) throw const SyncException('rate_limited');
     if (response.statusCode != 200) return const ServerInfo();
     final Object? json;
@@ -64,13 +71,16 @@ class ServerBackend implements SyncBackend {
     String? token,
     Map<String, String>? query,
   }) async {
-    final request = http.Request(method, _uri(path, query))
-      ..headers['Authorization'] = 'Bearer ${token ?? _credentials.token}';
-    if (body != null) {
-      request.headers['Content-Type'] = 'application/json';
-      request.body = jsonEncode(body);
-    }
-    final response = await http.Response.fromStream(await _http.send(request));
+    final response = await sendRequest(
+      _http,
+      method,
+      _uri(path, query),
+      headers: {
+        'Authorization': 'Bearer ${token ?? _credentials.token}',
+        if (body != null) 'Content-Type': 'application/json',
+      },
+      body: body == null ? null : jsonEncode(body),
+    );
     final json = response.body.isEmpty
         ? null
         : jsonDecode(response.body) as Map<String, dynamic>;
@@ -235,6 +245,7 @@ class ServerBackend implements SyncBackend {
 /// listener catches up on anything sent while it was offline.
 class _Realtime {
   static const _keepalive = Duration(seconds: 45);
+  static const _connectTimeout = Duration(minutes: 1);
   static final _random = Random();
 
   final Uri _uri;
@@ -251,7 +262,7 @@ class _Realtime {
     final socket = WebSocketChannel.connect(_uri);
     _socket = socket;
     try {
-      await socket.ready;
+      await socket.ready.timeout(_connectTimeout);
     } catch (_) {
       if (_socket == socket) _reconnect();
       return;

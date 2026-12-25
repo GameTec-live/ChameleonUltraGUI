@@ -109,6 +109,11 @@ class SyncEngine {
   final SyncLedger ledger;
   Keychain keychain;
 
+  /// Called right after remote data was written to [source], to persist the
+  /// [ledger]. Without it, a crash later in the round makes the next [scan]
+  /// take that data for new local edits, which would beat newer remote ones.
+  final void Function()? onApplied;
+
   /// Records the last run could not upload because they are too large.
   final Set<String> oversized = {};
 
@@ -119,6 +124,7 @@ class SyncEngine {
     required this.keychain,
     required this.hlc,
     required this.ledger,
+    this.onApplied,
   }) {
     for (final meta in ledger.records.values) {
       hlc.observe(meta.time);
@@ -208,16 +214,31 @@ class SyncEngine {
         for (final record in page.records)
           (record, await _decrypt(record.key, record.blob)),
       ];
-      // Rescan right before applying, with no await in between, so edits
-      // made while waiting for the server are timestamped and win.
-      scan();
-      for (final (record, payload) in payloads) {
-        if (payload == null) continue;
-        final collection = _merge(record, payload);
-        if (collection != null) changed.add(collection);
-      }
+      if (payloads.isNotEmpty) _apply(payloads, changed);
       ledger.cursor = page.cursor;
+      if (payloads.isNotEmpty) onApplied?.call();
     } while (page.more);
+  }
+
+  /// Merges one page of remote records. Synchronous: nothing can edit local
+  /// data between the scan, the merge and the write.
+  void _apply(
+    List<(RemoteRecord, Map<String, dynamic>?)> payloads,
+    Set<String> changed,
+  ) {
+    // Edits made while waiting for the server are timestamped here and win.
+    scan();
+    final changes = <String, Map<String, String?>>{};
+    final metas = <String, RecordMeta>{};
+    for (final (record, payload) in payloads) {
+      if (payload != null) _merge(record, payload, changes, metas);
+    }
+    if (changes.isEmpty) return;
+    changed.addAll(changes.keys);
+    // Data before ledger: a ledger that is ahead of the data would make the
+    // next scan report the missing records as deleted.
+    source.writeAll(changes);
+    ledger.records.addAll(metas);
   }
 
   Future<Map<String, dynamic>?> _decrypt(String key, Uint8List blob) async {
@@ -264,9 +285,14 @@ class SyncEngine {
     return output.getBytes();
   }
 
-  /// Applies a decrypted remote record if it is newer. Returns its
-  /// collection if local data changed.
-  String? _merge(RemoteRecord record, Map<String, dynamic> payload) {
+  /// Queues a decrypted remote record in [changes] and [metas] if it is
+  /// newer than the local one.
+  void _merge(
+    RemoteRecord record,
+    Map<String, dynamic> payload,
+    Map<String, Map<String, String?>> changes,
+    Map<String, RecordMeta> metas,
+  ) {
     final collection = payload['c'] as String;
     final id = payload['id'] as String;
     final time = payload['t'] as String;
@@ -275,11 +301,12 @@ class SyncEngine {
     // device holding old keys cannot inject devices.
     if (internalCollections.contains(collection) &&
         Keychain.blobEpoch(record.blob) < keychain.current) {
-      return null;
+      return;
     }
     hlc.observe(time);
 
-    final meta = ledger.records['$collection/$id'];
+    final name = '$collection/$id';
+    final meta = metas[name] ?? ledger.records[name];
     final hash = value == null ? '' : _hash(value);
     if (meta != null) {
       // Newer time wins; equal times (e.g. two bootstrapped devices) fall
@@ -287,18 +314,17 @@ class SyncEngine {
       final order = meta.time.compareTo(time);
       if (order > 0 || (order == 0 && meta.hash.compareTo(hash) >= 0)) {
         meta.version = record.version;
-        return null;
+        return;
       }
     }
-    source.write(collection, id, value);
-    ledger.records['$collection/$id'] = RecordMeta(
+    (changes[collection] ??= {})[id] = value;
+    metas[name] = RecordMeta(
       hash: hash,
       time: time,
       version: record.version,
       deleted: value == null,
       label: value == null ? meta?.label ?? id : _label(collection, id, value),
     );
-    return collection;
   }
 
   Future<void> _push(Map<String, Map<String, String>> snapshot) async {
