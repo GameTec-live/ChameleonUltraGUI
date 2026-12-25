@@ -9,6 +9,7 @@ import 'package:chameleonultragui/gui/page/read_card.dart';
 import 'package:chameleonultragui/gui/menu/pages/dump_editor.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/general.dart';
+import 'package:chameleonultragui/helpers/keep_awake.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/recovery.dart';
 import 'package:chameleonultragui/main.dart';
@@ -19,7 +20,6 @@ import 'package:flutter/material.dart';
 // Localizations
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 import 'package:provider/provider.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 class MifareClassicHelper extends StatefulWidget {
   final HFCardInfo hfInfo;
@@ -48,6 +48,7 @@ class CardReaderState extends State<MifareClassicHelper> {
   @override
   void dispose() {
     _appState?.setDeviceTask(this, false);
+    setKeepAwake(this, false);
     super.dispose();
   }
 
@@ -121,7 +122,7 @@ class CardReaderState extends State<MifareClassicHelper> {
       MifareClassicState.recoveryOngoing,
       MifareClassicState.dumpOngoing
     ].contains(widget.mfcInfo.state);
-    WakelockPlus.toggle(enable: taskOngoing);
+    setKeepAwake(this, taskOngoing);
     // Lets deep links wait until the device is free.
     _appState?.setDeviceTask(this, taskOngoing);
 

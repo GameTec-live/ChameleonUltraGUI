@@ -58,9 +58,7 @@ void main() {
     );
     await tester.binding.setSurfaceSize(const Size(1200, 900));
     await tester.pumpWidget(ChameleonGUI(prefs, sync));
-    // Let the app's existing 500ms updateNavigationRailWidth timer finish while
-    // the rail is still visible (it null-checks the rail context).
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
   }
 
   ChameleonGUIState appState(WidgetTester t) => Provider.of<ChameleonGUIState>(
@@ -82,8 +80,6 @@ void main() {
     expect(find.byType(SettingsMainPage), findsOneWidget);
     expect(initialLinkCalls, 0, reason: 'getInitialLink must not be called');
     expect(find.byType(MainPage), findsOneWidget);
-    // Drain the app's 500ms rail-width timer before the test ends.
-    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('warm links switch pages; unknown/foreign ignored', (t) async {
@@ -97,8 +93,6 @@ void main() {
     expect(find.byType(SavedCardsPage), findsOneWidget);
     await emit(t, 'chameleonultra://read'); // offline -> falls back
     expect(find.byType(ConnectPage), findsOneWidget);
-    // Drain the app's 500ms rail-width timer before the test ends.
-    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('links ignored while connected in DFU mode', (t) async {
@@ -112,8 +106,6 @@ void main() {
     await emit(t, 'chameleonultra://settings');
     expect(find.byType(FlashingPage), findsOneWidget);
     expect(find.byType(SettingsMainPage), findsNothing);
-    // Drain the app's 500ms rail-width timer before the test ends.
-    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('links still work while a connection is pending', (t) async {
@@ -124,8 +116,6 @@ void main() {
     await t.pump();
     await emit(t, 'chameleonultra://settings');
     expect(find.byType(SettingsMainPage), findsOneWidget);
-    // Drain the app's 500ms rail-width timer before the test ends.
-    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('stream error is logged, not swallowed; stream keeps working', (
@@ -142,8 +132,6 @@ void main() {
     expect(printed.any((m) => m.contains('Deep link error')), isTrue);
     await emit(t, 'chameleonultra://settings');
     expect(find.byType(SettingsMainPage), findsOneWidget);
-    // Drain the app's 500ms rail-width timer before the test ends.
-    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('dispose cancels the subscription', (t) async {
@@ -154,8 +142,6 @@ void main() {
     sink!.success('chameleonultra://settings');
     await t.pump();
     expect(t.takeException(), isNull);
-    // Drain the app's 500ms rail-width timer before the test ends.
-    await t.pump(const Duration(seconds: 1));
   });
 
   testWidgets('link during DFU reconnect window cannot strand the user', (

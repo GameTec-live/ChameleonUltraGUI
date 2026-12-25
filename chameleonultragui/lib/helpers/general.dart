@@ -426,16 +426,6 @@ Future<void> saveTag(CardSave tag, BuildContext context, bool bin) async {
   }
 }
 
-void updateNavigationRailWidth(BuildContext context) async {
-  if (context.mounted) {
-    var appState = Provider.of<ChameleonGUIState>(context, listen: false);
-    await asyncSleep(500);
-    appState.navigationRailSize =
-        appState.navigationRailKey.currentContext!.size;
-    appState.changesMade();
-  }
-}
-
 List<TagType> getTagTypesByFrequency(TagFrequency frequency) {
   if (frequency == TagFrequency.hf) {
     return [

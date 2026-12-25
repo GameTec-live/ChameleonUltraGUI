@@ -10,11 +10,11 @@ import 'package:chameleonultragui/gui/page/tools.dart';
 import 'package:chameleonultragui/gui/page/plugins.dart';
 import 'package:chameleonultragui/helpers/font.dart';
 import 'package:chameleonultragui/helpers/general.dart';
+import 'package:chameleonultragui/helpers/keep_awake.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:app_links/app_links.dart';
 import 'package:provider/provider.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'connector/serial_native.dart';
 
@@ -104,9 +104,6 @@ class ChameleonGUIState extends ChangeNotifier {
   bool easterEgg = false;
   dynamic _suppressedAutoReconnectPort;
 
-  GlobalKey navigationRailKey = GlobalKey();
-  Size? navigationRailSize;
-
   void changesMade() {
     notifyListeners();
   }
@@ -187,11 +184,14 @@ class _MainPageState extends State<MainPage> {
   StreamSubscription<Uri>? _linkSubscription;
   bool _handlingPluginLink = false;
 
+  // Themes are expensive to create: reused until the seed colour changes.
+  Color? _themeSeed;
+  late ThemeData _lightTheme;
+  late ThemeData _darkTheme;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => updateNavigationRailWidth(context));
     // uriLinkStream also replays the link that launched the app (cold start),
     // so getInitialLink() is not needed and would deliver that link twice.
     _linkSubscription = _appLinks.uriLinkStream.listen(
@@ -344,6 +344,7 @@ class _MainPageState extends State<MainPage> {
   @override
   void dispose() {
     _linkSubscription?.cancel();
+    setKeepAwake(this, false);
     super.dispose();
   }
 
@@ -391,6 +392,23 @@ class _MainPageState extends State<MainPage> {
     }
   }
 
+  ThemeData _createTheme(Color seedColor, Brightness brightness) {
+    final colorScheme =
+        ColorScheme.fromSeed(seedColor: seedColor, brightness: brightness);
+    return ThemeData(
+      useMaterial3: true,
+      colorScheme: colorScheme,
+      brightness: brightness,
+      appBarTheme: AppBarTheme(
+          systemOverlayStyle: SystemUiOverlayStyle(
+              statusBarColor: colorScheme.surface,
+              statusBarBrightness: brightness,
+              statusBarIconBrightness: brightness == Brightness.light
+                  ? Brightness.dark
+                  : Brightness.light)),
+    ).useCustomSystemFont(brightness);
+  }
+
   @override
   Widget build(BuildContext context) {
     var appState = context.watch<ChameleonGUIState>();
@@ -400,13 +418,16 @@ class _MainPageState extends State<MainPage> {
     appState.connector!.connectionStateCallback =
         appState.onConnectorStateChanged;
 
-    if (appState.sharedPreferencesProvider.getSideBarAutoExpansion()) {
-      double width = MediaQuery.of(context).size.width;
-      if (width >= 600) {
-        appState.sharedPreferencesProvider.setSideBarExpanded(true);
-      } else {
-        appState.sharedPreferencesProvider.setSideBarExpanded(false);
-      }
+    final sideBarExpanded =
+        appState.sharedPreferencesProvider.getSideBarAutoExpansion()
+            ? MediaQuery.sizeOf(context).width >= 600
+            : appState.sharedPreferencesProvider.getSideBarExpandedIndex() == 0;
+
+    final themeSeed = widget.sharedPreferencesProvider.getThemeColor();
+    if (themeSeed != _themeSeed) {
+      _themeSeed = themeSeed;
+      _lightTheme = _createTheme(themeSeed, Brightness.light);
+      _darkTheme = _createTheme(themeSeed, Brightness.dark);
     }
 
     appState.devMode = appState.sharedPreferencesProvider.isDebugMode();
@@ -473,9 +494,7 @@ class _MainPageState extends State<MainPage> {
         throw UnimplementedError('no widget for $selectedIndex');
     }
 
-    try {
-      WakelockPlus.toggle(enable: page is FlashingPage);
-    } catch (_) {}
+    setKeepAwake(this, page is FlashingPage);
 
     return MaterialApp(
       navigatorKey: _navigatorKey,
@@ -483,37 +502,8 @@ class _MainPageState extends State<MainPage> {
       locale: widget.sharedPreferencesProvider.getLocale(),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-            seedColor: widget.sharedPreferencesProvider.getThemeColor()),
-        brightness: Brightness.light,
-        appBarTheme: AppBarTheme(
-            systemOverlayStyle: SystemUiOverlayStyle(
-                statusBarColor: ColorScheme.fromSeed(
-                        seedColor:
-                            widget.sharedPreferencesProvider.getThemeColor(),
-                        brightness: Brightness.light)
-                    .surface,
-                statusBarBrightness: Brightness.light,
-                statusBarIconBrightness: Brightness.dark)),
-      ).useCustomSystemFont(Brightness.light),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-            seedColor: widget.sharedPreferencesProvider.getThemeColor(),
-            brightness: Brightness.dark),
-        brightness: Brightness.dark,
-        appBarTheme: AppBarTheme(
-            systemOverlayStyle: SystemUiOverlayStyle(
-                statusBarColor: ColorScheme.fromSeed(
-                        seedColor:
-                            widget.sharedPreferencesProvider.getThemeColor(),
-                        brightness: Brightness.dark)
-                    .surface,
-                statusBarBrightness: Brightness.dark,
-                statusBarIconBrightness: Brightness.light)),
-      ).useCustomSystemFont(Brightness.dark),
+      theme: _lightTheme,
+      darkTheme: _darkTheme,
       themeMode: widget.sharedPreferencesProvider.getTheme(), // Dark Theme
       home: LayoutBuilder(// Build Page
           builder: (context, constraints) {
@@ -528,10 +518,8 @@ class _MainPageState extends State<MainPage> {
                   (!appState.connector!.isDFU || !appState.connector!.connected)
                       ? SafeArea(
                           child: NavigationRail(
-                            key: appState.navigationRailKey,
                             // Sidebar
-                            extended: appState.sharedPreferencesProvider
-                                .getSideBarExpanded(),
+                            extended: sideBarExpanded,
                             destinations: [
                               // Sidebar Items
                               NavigationRailDestination(

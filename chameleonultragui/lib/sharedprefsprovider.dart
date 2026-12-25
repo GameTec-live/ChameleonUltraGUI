@@ -431,10 +431,6 @@ class SharedPreferencesProvider extends ChangeNotifier {
     return _sharedPreferences.getBool('sidebar_auto_expanded') ?? true;
   }
 
-  bool getSideBarExpanded() {
-    return _sharedPreferences.getBool('sidebar_expanded') ?? false;
-  }
-
   int getSideBarExpandedIndex() {
     return _sharedPreferences.getInt('sidebar_expanded_index') ?? 1;
   }
@@ -442,10 +438,6 @@ class SharedPreferencesProvider extends ChangeNotifier {
   void setSideBarAutoExpansion(bool autoExpanded) {
     _sharedPreferences.setBool('sidebar_auto_expanded', autoExpanded);
     onLocalChange?.call();
-  }
-
-  void setSideBarExpanded(bool expanded) {
-    _sharedPreferences.setBool('sidebar_expanded', expanded);
   }
 
   void setSideBarExpandedIndex(int index) {

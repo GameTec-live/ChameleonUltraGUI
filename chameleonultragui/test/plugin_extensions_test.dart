@@ -270,7 +270,7 @@ void main() {
       );
       expect(app.sharedPreferencesProvider.getTheme(), ThemeMode.dark);
       expect(app.sharedPreferencesProvider.getSideBarAutoExpansion(), false);
-      expect(app.sharedPreferencesProvider.getSideBarExpanded(), false);
+      expect(app.sharedPreferencesProvider.getSideBarExpandedIndex(), 2);
       expect(app.log, isNotNull);
       expect(notifications, greaterThan(0));
       expect((await api.call('settings.get', []) as Map)['debugLogging'], true);

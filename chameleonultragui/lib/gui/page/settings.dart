@@ -2,7 +2,6 @@ import 'package:chameleonultragui/gui/component/developer_list.dart';
 import 'package:chameleonultragui/gui/component/error_page.dart';
 import 'package:chameleonultragui/gui/component/toggle_buttons.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/qr/settings.dart';
-import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/helpers/github.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -95,26 +94,11 @@ class SettingsMainPageState extends State<SettingsMainPage> {
                   selectedValue: appState.sharedPreferencesProvider
                       .getSideBarExpandedIndex(),
                   onChange: (int index) async {
-                    if (index == 0) {
-                      appState.sharedPreferencesProvider
-                          .setSideBarExpanded(true);
-                      appState.sharedPreferencesProvider
-                          .setSideBarAutoExpansion(false);
-                    } else if (index == 2) {
-                      appState.sharedPreferencesProvider
-                          .setSideBarExpanded(false);
-                      appState.sharedPreferencesProvider
-                          .setSideBarAutoExpansion(false);
-                    } else {
-                      appState.sharedPreferencesProvider
-                          .setSideBarAutoExpansion(true);
-                    }
+                    appState.sharedPreferencesProvider
+                        .setSideBarAutoExpansion(index == 1);
                     appState.sharedPreferencesProvider
                         .setSideBarExpandedIndex(index);
                     appState.changesMade();
-
-                    WidgetsBinding.instance.addPostFrameCallback(
-                        (_) => updateNavigationRailWidth(context));
                   }),
               const SizedBox(height: 10),
               Text(

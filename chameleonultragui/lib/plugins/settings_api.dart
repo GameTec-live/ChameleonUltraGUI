@@ -77,7 +77,6 @@ extension _SettingsApi on PluginApi {
               changes.add(() {
                 preferences.setSideBarExpandedIndex(index);
                 preferences.setSideBarAutoExpansion(index == 1);
-                if (index != 1) preferences.setSideBarExpanded(index == 0);
               });
             case 'autoScan':
               final enabled = value as bool;
@@ -131,16 +130,6 @@ extension _SettingsApi on PluginApi {
           // Communicators retain their logger until the next connection.
         }
         app.changesMade();
-        if (input.containsKey('sidebar')) {
-          Future<void>.delayed(const Duration(milliseconds: 500), () {
-            if (!context.mounted) return;
-            final size = app.navigationRailKey.currentContext?.size;
-            if (size != null) {
-              app.navigationRailSize = size;
-              app.changesMade();
-            }
-          });
-        }
         return methods['settings.get']!([]);
       },
     });
