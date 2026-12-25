@@ -19,6 +19,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/slot_device.dart';
+
 void main() {
   late ChameleonGUIState app;
   setUp(() async {
@@ -184,7 +186,7 @@ void main() {
   testWidgets(
     'loading EV1 dumps initializes a 2K emulator and preserves all 72 blocks',
     (tester) async {
-      final device = _SlotDevice();
+      final device = FakeSlotDevice();
       app.connector = _PreferenceSerial();
       app.communicator = device;
       final card = CardSave(
@@ -200,11 +202,14 @@ void main() {
       await tester.runAsync(
         () => api.call('slots.load', [0, jsonDecode(card.toJson())]),
       );
-      expect(device.types, [TagType.mifare2K]);
-      expect(device.defaults, [TagType.mifare2K]);
+      expect(device.type, TagType.mifare2K);
+      expect(
+        device.payloads(ChameleonCommand.setSlotDataDefault),
+        device.payloads(ChameleonCommand.setSlotTagType),
+      );
       for (var index = 0; index < 72; index++) {
         expect(
-          device.blocks[index],
+          device.memory[index],
           List.filled(16, index),
           reason: 'block $index',
         );
@@ -430,50 +435,6 @@ class _UnprotectedTag extends ChameleonCommunicator {
     frames.add(data.toList());
     return Uint8List.fromList([0x0A]);
   }
-}
-
-class _SlotDevice extends ChameleonCommunicator {
-  _SlotDevice() : super(Logger(level: Level.off));
-  final types = <TagType>[];
-  final defaults = <TagType>[];
-  final blocks = <int, List<int>>{};
-  @override
-  Future<void> setReaderDeviceMode(bool readerMode) async {}
-  @override
-  Future<void> enableSlot(
-    int slot,
-    TagFrequency frequency,
-    bool status,
-  ) async {}
-  @override
-  Future<void> activateSlot(int slot) async {}
-  @override
-  Future<void> setSlotType(int slot, TagType type) async {
-    types.add(type);
-  }
-
-  @override
-  Future<void> setDefaultDataToSlot(int slot, TagType type) async {
-    defaults.add(type);
-  }
-
-  @override
-  Future<void> setMf1AntiCollision(CardData card) async {}
-  @override
-  Future<void> setMf1BlockData(int startBlock, Uint8List data) async {
-    for (var offset = 0; offset < data.length; offset += 16) {
-      blocks[startBlock + offset ~/ 16] = data.sublist(offset, offset + 16);
-    }
-  }
-
-  @override
-  Future<void> setSlotTagName(
-    int index,
-    String name,
-    TagFrequency frequency,
-  ) async {}
-  @override
-  Future<void> saveSlotData() async {}
 }
 
 /// Answers the T55xx feature query and keeps the last EM410X write request.
