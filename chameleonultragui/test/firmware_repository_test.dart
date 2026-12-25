@@ -1,9 +1,14 @@
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 import 'package:chameleonultragui/gui/component/firmware_repository_input.dart';
+import 'package:chameleonultragui/gui/page/settings.dart';
 import 'package:chameleonultragui/helpers/github.dart';
 import 'package:chameleonultragui/helpers/validators.dart';
+import 'package:chameleonultragui/main.dart';
+import 'package:chameleonultragui/sharedprefsprovider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
@@ -107,6 +112,33 @@ void main() {
 
       expect(saved, isEmpty);
       expect(find.text(l10n.invalid_repository), findsOneWidget);
+    });
+
+    testWidgets('the settings page shows an imported repository',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = SharedPreferencesProvider();
+      await prefs.load();
+      final appState = ChameleonGUIState(prefs);
+      await tester.pumpWidget(ChangeNotifierProvider.value(
+        value: appState,
+        child: const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: SettingsMainPage(),
+        ),
+      ));
+      await tester.pump();
+      final field = find.descendant(
+          of: find.byType(FirmwareRepositoryInput),
+          matching: find.byType(TextFormField));
+      String shown() => tester.widget<TextFormField>(field).controller!.text;
+      expect(shown(), defaultFirmwareRepository);
+
+      prefs.setFirmwareRepository("someone/ChameleonUltra");
+      appState.changesMade();
+      await tester.pump();
+      expect(shown(), "someone/ChameleonUltra");
     });
   });
 }

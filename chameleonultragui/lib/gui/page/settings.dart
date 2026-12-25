@@ -282,6 +282,9 @@ class SettingsMainPageState extends State<SettingsMainPage> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: FirmwareRepositoryInput(
+                    // Start over when an import or sync changes the value
+                    key: ValueKey(appState.sharedPreferencesProvider
+                        .getFirmwareRepository()),
                     initialValue: appState.sharedPreferencesProvider
                         .getFirmwareRepository(),
                     onSave: (value) {

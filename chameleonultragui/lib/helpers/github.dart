@@ -263,7 +263,7 @@ List<FirmwareBuild> firmwareBuildsFromArtifacts(
 Future<List<FirmwareBuild>> fetchFirmwareBuilds(
     ChameleonDevice device, String repository) async {
   final releases = json.decode((await http.get(Uri.parse(
-          "https://api.github.com/repos/$repository/releases")))
+          "https://api.github.com/repos/$repository/releases?per_page=100")))
       .body
       .toString());
 
