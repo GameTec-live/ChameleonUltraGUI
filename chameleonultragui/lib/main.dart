@@ -39,6 +39,7 @@ import 'package:chameleonultragui/sharedprefsprovider.dart';
 // Logger
 import 'package:logger/logger.dart';
 
+import 'package:chameleonultragui/plugins/launch.dart';
 import 'package:chameleonultragui/plugins/store.dart';
 import 'package:chameleonultragui/sync/sync_service.dart';
 
@@ -90,6 +91,14 @@ class ChameleonGUIState extends ChangeNotifier {
   bool devMode = false;
   double? progress; // DFU
   bool writeInProgress = false; // Card write running on the write page
+  // Device tasks outside the write page (reads, scans, MIFARE dumps, key
+  // check and recovery). Each owner marks only itself, so a disposed page
+  // can never clear a task that a newer page instance started.
+  final Set<Object> _deviceTasks = {};
+  bool get deviceTaskActive => _deviceTasks.isNotEmpty;
+  void setDeviceTask(Object owner, bool active) =>
+      active ? _deviceTasks.add(owner) : _deviceTasks.remove(owner);
+  bool pluginRunActive = false; // A plugin run window is open
 
   // Flashing easter egg
   bool easterEgg = false;
@@ -176,6 +185,7 @@ class _MainPageState extends State<MainPage> {
   final AppLinks _appLinks = AppLinks();
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<Uri>? _linkSubscription;
+  bool _handlingPluginLink = false;
 
   @override
   void initState() {
@@ -203,6 +213,11 @@ class _MainPageState extends State<MainPage> {
 
   void _handleDeepLink(Uri uri) {
     if (!mounted || !_deepLinkSchemes.contains(uri.scheme)) {
+      return;
+    }
+    // chameleonultra://plugin/run?id=...: run an installed plugin.
+    if (uri.host.toLowerCase() == 'plugin') {
+      _handlePluginLink(uri);
       return;
     }
     // chameleonultra://<action>[?param=value] or cugui://<action>[?param=value]
@@ -241,6 +256,88 @@ class _MainPageState extends State<MainPage> {
       setState(() {
         selectedIndex = target;
       });
+    }
+  }
+
+  /// Handles `chameleonultra://plugin/run?id=...&repo=...&input=...`.
+  /// Never runs code on its own: the user confirms first.
+  Future<void> _handlePluginLink(Uri uri) async {
+    final context = _navigatorKey.currentContext;
+    if (context == null) {
+      // Cold start: the navigator is not built yet.
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _handlePluginLink(uri));
+      return;
+    }
+    final localizations = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    // Same rule as page links, plus no device task or plugin run in flight.
+    if (_handlingPluginLink ||
+        appState.pluginRunActive ||
+        appState.writeInProgress ||
+        appState.deviceTaskActive ||
+        (_navigatorKey.currentState?.canPop() ?? false)) {
+      messenger.showSnackBar(
+          SnackBar(content: Text(localizations.plugin_link_busy)));
+      return;
+    }
+    _handlingPluginLink = true;
+    try {
+      final launch = PluginLaunch.parse(uri);
+      if (launch == null) return;
+      final plugin = launch.find(await PluginStore().load());
+      if (plugin == null) {
+        messenger.showSnackBar(SnackBar(
+            content: Text(localizations.plugin_link_not_found(launch.id))));
+        return;
+      }
+      if (!context.mounted) return;
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(localizations.plugin_link_title(plugin.name)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(localizations.plugin_link_message),
+                const SizedBox(height: 16),
+                Text(localizations.plugin_link_id(launch.id)),
+                if (launch.input case final input?) ...[
+                  const SizedBox(height: 8),
+                  Text(localizations.plugin_link_input),
+                  Text(input, style: const TextStyle(fontFamily: 'RobotoMono')),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(localizations.cancel),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(localizations.plugin_link_run),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true || !mounted || !context.mounted) return;
+      setState(() => selectedIndex = 6); // Plugins page
+      final started =
+          await runPlugin(context, appState, plugin, input: launch.input);
+      if (!started) {
+        messenger.showSnackBar(
+            SnackBar(content: Text(localizations.plugin_link_busy)));
+      }
+    } on FormatException catch (error) {
+      messenger.showSnackBar(SnackBar(
+          content: Text(localizations.plugin_link_invalid(error.message))));
+    } finally {
+      _handlingPluginLink = false;
     }
   }
 

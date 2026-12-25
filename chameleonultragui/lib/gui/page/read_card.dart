@@ -103,6 +103,38 @@ class ReadCardPageState extends State<ReadCardPage> {
   Timer? hfScanTimer;
   Timer? lfScanTimer;
 
+  // Device reads in flight on this page, reported through
+  // ChameleonGUIState.setDeviceTask so deep links do not start a plugin
+  // while a read or continuous scan is still talking to the device.
+  // A read that outlives the page stays reported until it returns.
+  int _activeReads = 0;
+  ChameleonGUIState? _appState;
+
+  void _syncReadInProgress() {
+    _appState?.setDeviceTask(
+        this, _activeReads > 0 || hfScanTimer != null || lfScanTimer != null);
+  }
+
+  Future<T> _trackRead<T>(Future<T> Function() read) async {
+    _activeReads++;
+    _syncReadInProgress();
+    try {
+      return await read();
+    } finally {
+      _activeReads--;
+      _syncReadInProgress();
+    }
+  }
+
+  Future<(HFCardInfo, MifareClassicInfo, MifareUltralightInfo)> _readHF() =>
+      _trackRead(() => readHFInfo(context, updateMifareClassicRecovery));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _appState = Provider.of<ChameleonGUIState>(context, listen: false);
+  }
+
   void updateMifareClassicRecovery() {
     setState(() {
       mfcInfo.recovery = mfcInfo.recovery;
@@ -115,7 +147,9 @@ class ReadCardPageState extends State<ReadCardPage> {
     });
   }
 
-  Future<void> readLFInfo() async {
+  Future<void> readLFInfo() => _trackRead(_readLFInfo);
+
+  Future<void> _readLFInfo() async {
     if (lfScanBusy) return;
     lfScanBusy = true;
 
@@ -176,7 +210,7 @@ class ReadCardPageState extends State<ReadCardPage> {
       if (hfScanBusy) return;
       hfScanBusy = true;
       try {
-        var info = await readHFInfo(context, updateMifareClassicRecovery);
+        var info = await _readHF();
         setState(() {
           hfInfo = info.$1;
           mfcInfo = info.$2;
@@ -205,6 +239,7 @@ class ReadCardPageState extends State<ReadCardPage> {
 
       await scanRound();
     });
+    _syncReadInProgress();
 
     await scanRound();
   }
@@ -213,6 +248,7 @@ class ReadCardPageState extends State<ReadCardPage> {
     if (hfScanTimer != null) {
       hfScanTimer?.cancel();
       hfScanTimer = null;
+      _syncReadInProgress();
 
       if (mounted) {
         setState(() {
@@ -246,6 +282,7 @@ class ReadCardPageState extends State<ReadCardPage> {
         stopContinuousLFScan();
       }
     });
+    _syncReadInProgress();
 
     await readLFInfo();
     if (lfInfo.cardExist && lfInfo.card != null) {
@@ -257,6 +294,7 @@ class ReadCardPageState extends State<ReadCardPage> {
     if (lfScanTimer != null) {
       lfScanTimer?.cancel();
       lfScanTimer = null;
+      _syncReadInProgress();
 
       if (mounted) {
         setState(() {
@@ -507,9 +545,7 @@ class ReadCardPageState extends State<ReadCardPage> {
                                               setState(() {
                                                 scanInProgress = true;
                                               });
-                                              var info = await readHFInfo(
-                                                  context,
-                                                  updateMifareClassicRecovery);
+                                              var info = await _readHF();
                                               setState(() {
                                                 hfInfo = info.$1;
                                                 mfcInfo = info.$2;
@@ -607,8 +643,7 @@ class ReadCardPageState extends State<ReadCardPage> {
                                     onPressed: () async {
                                       if (appState.connector!.device ==
                                           ChameleonDevice.ultra) {
-                                        var info = await readHFInfo(context,
-                                            updateMifareClassicRecovery);
+                                        var info = await _readHF();
                                         setState(() {
                                           hfInfo = info.$1;
                                           mfcInfo = info.$2;
