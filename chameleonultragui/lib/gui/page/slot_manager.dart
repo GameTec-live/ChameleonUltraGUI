@@ -74,12 +74,10 @@ class SlotManagerPageState extends State<SlotManagerPage> {
     }
   }
 
-  Future<void> onTap(CardSave card, void Function(BuildContext, String) close,
-      AppLocalizations localizations) async {
+  Future<void> onTap(CardSave card, AppLocalizations localizations) async {
     var appState = context.read<ChameleonGUIState>();
     var scaffoldMessenger = ScaffoldMessenger.of(context);
 
-    close(context, card.name);
     setUploadState(0);
 
     try {
@@ -106,9 +104,19 @@ class SlotManagerPageState extends State<SlotManagerPage> {
 
     tags.sort((a, b) => a.name.compareTo(b.name));
 
+    // Disconnecting removes this page but leaves the picker open, so it has to
+    // be closed without this page's context.
+    var navigator = Navigator.of(context);
+
     return showSearch<String>(
       context: context,
-      delegate: CardSearchDelegate(cards: tags, onTap: onTap),
+      delegate: CardSearchDelegate(
+          cards: tags,
+          onTap: (CardSave card, void Function(BuildContext, String) close,
+              AppLocalizations localizations) {
+            close(navigator.context, card.name);
+            if (mounted) onTap(card, localizations);
+          }),
     );
   }
 

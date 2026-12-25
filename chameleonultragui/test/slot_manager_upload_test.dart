@@ -45,12 +45,25 @@ class _PausedDevice extends FakeSlotDevice {
       List.generate(8, (_) => SlotNames());
 }
 
+/// Like main.dart, which leaves the page when the device disconnects.
+class _Home extends StatelessWidget {
+  const _Home();
+
+  @override
+  Widget build(BuildContext context) =>
+      context.watch<ChameleonGUIState>().communicator == null
+      ? const Text('Disconnected')
+      : const SlotManagerPage();
+}
+
 void main() {
   late _PausedDevice device;
   late int appRebuilds;
+  late ChameleonGUIState app;
 
-  /// Opens Slot Manager and picks a saved 32-block card for the first slot.
-  Future<void> startUpload(WidgetTester tester) async {
+  /// Opens Slot Manager and the card picker for the first slot, with a saved
+  /// 32-block card.
+  Future<void> openPicker(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     final preferences = SharedPreferencesProvider();
     await preferences.load();
@@ -65,7 +78,7 @@ void main() {
     ]);
     device = _PausedDevice();
     appRebuilds = 0;
-    final app = ChameleonGUIState(preferences)
+    app = ChameleonGUIState(preferences)
       ..communicator = device
       ..addListener(() => appRebuilds++);
     await tester.pumpWidget(
@@ -74,13 +87,17 @@ void main() {
         child: const MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: SlotManagerPage(),
+          home: _Home(),
         ),
       ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Slot 1'));
     await tester.pumpAndSettle();
+  }
+
+  Future<void> startUpload(WidgetTester tester) async {
+    await openPicker(tester);
     await tester.tap(find.text('Door'));
     // The spinner never settles
     await tester.pump();
@@ -136,5 +153,21 @@ void main() {
     await tester.pump();
 
     expect(device.names.last, ChameleonCommand.saveSlotNicks);
+  });
+
+  testWidgets('picking a card after a disconnect closes the picker', (
+    tester,
+  ) async {
+    await openPicker(tester);
+    app
+      ..communicator = null
+      ..changesMade();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Door'));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('Disconnected'), findsOneWidget);
+    expect(device.commands, isEmpty);
   });
 }
