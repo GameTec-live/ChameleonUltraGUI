@@ -312,11 +312,12 @@ class PluginApi {
     }
     if (helper is BaseT55XXCardHelper) {
       helper.currentKey = options['currentKey'] as String? ?? '00000000';
-      helper.newKey = options['newKey'] as String? ?? t55xxNoPasswordKey;
+      final newKey = options['newKey'] as String?;
+      helper.newKey = newKey ?? t55xxNoPasswordKey;
+      // Any given key is set as the password, 00000000 included.
+      helper.setPassword = newKey != null;
       try {
-        // Newer firmware sets no password unless the request says so.
         helper.passwordOptIn = await device.isT55xxPasswordOptIn();
-        helper.setPassword = helper.newKey != t55xxNoPasswordKey;
         return await helper.writeData(card, (_) {});
       } finally {
         helper.currentKeyController.dispose();

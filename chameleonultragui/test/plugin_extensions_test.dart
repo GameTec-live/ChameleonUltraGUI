@@ -146,6 +146,8 @@ void main() {
     (true, "{newKey = 'AABBCCDD'}", 'AABBCCDD0000000020206666512436481992042702'),
     (true, '{}', '000000000000000020206666512436481992042701'),
     (false, "{newKey = 'AABBCCDD'}", 'AABBCCDD000000005124364819920427'),
+    (true, "{newKey = '00000000'}", '000000000000000020206666512436481992042702'),
+    (false, '{}', '00000000000000005124364819920427'),
   ]) {
     testWidgets('T55xx write with $options, opt-in firmware: $optIn', (
       tester,
@@ -177,7 +179,38 @@ void main() {
       await tester.runAsync(
         () => PluginRuntime().run(plugin, api.methods.keys, api.call),
       );
-      expect(bytesToHex(device.written!).toUpperCase(), 'ABCDEF0123$tail');
+      expect(
+        bytesToHex(device.writes.single).toUpperCase(),
+        'ABCDEF0123$tail',
+      );
+    });
+  }
+
+  for (final optIn in [true, false]) {
+    testWidgets('T55xx device writes, opt-in firmware: $optIn', (tester) async {
+      final device = _T55xxDevice(optIn);
+      app.connector = _PreferenceSerial();
+      app.communicator = device;
+      await run(tester, '''
+        local device = chameleon.device
+        assert(device.isT55xxPasswordOptIn() == $optIn)
+        for _, write in ipairs({
+          device.writeEM410XtoT55XX, device.writeHIDProxToT55XX,
+          device.writeVikingToT55XX, device.writeJablotronToT55XX,
+          device.writePacToT55XX, device.writeIoProxToT55XX,
+          device.writeIdteckToT55XX,
+        }) do
+          write({1, 2, 3, 4, 5}, {0, 0, 0, 0}, {{32, 32, 102, 102}})
+          write({1, 2, 3, 4, 5}, nil, {{32, 32, 102, 102}})
+        end
+      ''');
+      const request = '01020304050000000020206666';
+      expect(device.writes.map(bytesToHex), [
+        for (var i = 0; i < 7; i++) ...[
+          optIn ? '${request}02' : request,
+          optIn ? '${request}01' : request,
+        ],
+      ]);
     });
   }
 
@@ -476,10 +509,10 @@ class _SlotDevice extends ChameleonCommunicator {
   Future<void> saveSlotData() async {}
 }
 
-/// Answers the T55xx feature query and keeps the last EM410X write request.
+/// Answers the T55xx feature query and keeps the T55xx write requests.
 class _T55xxDevice extends ChameleonCommunicator {
   final bool optIn;
-  Uint8List? written;
+  final writes = <Uint8List>[];
 
   _T55xxDevice(this.optIn) : super(Logger(level: Level.off));
 
@@ -491,7 +524,7 @@ class _T55xxDevice extends ChameleonCommunicator {
     bool skipReceive = false,
     bool firstRun = false,
   }) async {
-    if (cmd == ChameleonCommand.writeEM410XtoT5577) written = data;
+    if (cmd.name.startsWith('write')) writes.add(data!);
     return ChameleonMessage(
       command: cmd.value,
       status: 0x68,
@@ -503,7 +536,7 @@ class _T55xxDevice extends ChameleonCommunicator {
         ChameleonCommand.getT55xxWriteFeatures => Uint8List.fromList([1]),
         ChameleonCommand.scanEM410Xtag => Uint8List.fromList([
           ...u16ToBytes(TagType.em410X.value),
-          ...written!.sublist(0, 5),
+          ...writes.last.sublist(0, 5),
         ]),
         _ => Uint8List(0),
       },

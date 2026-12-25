@@ -43,11 +43,17 @@ List<Uint8List> t55xxOldKeys(String currentKey, {required bool passwordOptIn}) {
 ///
 /// The firmware rejects a request without an old key. With an empty [oldKeys], as plugins
 /// may pass, [newKey] is sent as the only one: the firmware tries it anyway.
+///
+/// It finds the flags byte by length, so a key that is not 4 bytes could hide it and leave
+/// a requested password unset. Such keys are rejected.
 Uint8List buildT55xxKeyTail(
   Uint8List newKey,
   List<Uint8List> oldKeys, {
   bool? setPassword,
 }) {
+  if ([newKey, ...oldKeys].any((key) => key.length != 4)) {
+    throw ArgumentError("T55xx keys must be 4 bytes");
+  }
   return Uint8List.fromList([
     ...newKey,
     for (final key in oldKeys.isEmpty ? [newKey] : oldKeys) ...key,

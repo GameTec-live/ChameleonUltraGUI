@@ -70,4 +70,11 @@ void main() {
 
     expect(bytesToHex(tail), "00000000202066660000000002");
   });
+
+  test('a key of the wrong length is rejected: it could hide the flags byte', () {
+    expect(
+        () => buildT55xxKeyTail(hexToBytes("112233"), oldKeys,
+            setPassword: true),
+        throwsArgumentError);
+  });
 }
