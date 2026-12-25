@@ -91,8 +91,8 @@ class ChameleonGUIState extends ChangeNotifier {
   bool devMode = false;
   double? progress; // DFU
   bool writeInProgress = false; // Card write running on the write page
-  // Device tasks outside the write page (reads, scans, MIFARE Classic key
-  // check/recovery/dump). Each owner marks only itself, so a disposed page
+  // Device tasks outside the write page (reads, scans, MIFARE dumps, key
+  // check and recovery). Each owner marks only itself, so a disposed page
   // can never clear a task that a newer page instance started.
   final Set<Object> _deviceTasks = {};
   bool get deviceTaskActive => _deviceTasks.isNotEmpty;
@@ -297,7 +297,22 @@ class _MainPageState extends State<MainPage> {
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(localizations.plugin_link_title(plugin.name)),
-          content: Text(localizations.plugin_link_message),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(localizations.plugin_link_message),
+                const SizedBox(height: 16),
+                Text(localizations.plugin_link_id(launch.id)),
+                if (launch.input case final input?) ...[
+                  const SizedBox(height: 8),
+                  Text(localizations.plugin_link_input),
+                  Text(input, style: const TextStyle(fontFamily: 'RobotoMono')),
+                ],
+              ],
+            ),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),

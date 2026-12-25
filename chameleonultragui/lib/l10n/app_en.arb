@@ -739,6 +739,8 @@
   "plugin_running": "Running plugin...",
   "plugin_link_title": "Run {name}?",
   "plugin_link_message": "A link asks to run this plugin with data it provides. Plugins can read and change cards, saved data, device settings and emulator slots. Only continue if you opened this link yourself.",
+  "plugin_link_id": "Plugin ID: {id}",
+  "plugin_link_input": "Data from the link:",
   "plugin_link_run": "Run",
   "plugin_link_not_found": "The linked plugin ({id}) is not installed. Install it from the marketplace first.",
   "plugin_link_invalid": "Invalid plugin link: {error}",

@@ -68,7 +68,7 @@ ID). Listing IDs are unique only within a repository, so `repo` (the
 marketplace repository URL) selects the plugin when several installed plugins
 share an ID; without it such a link is rejected instead of guessing. The GUI
 never runs a plugin from a link on its own: it shows the plugin
-name and asks for confirmation first. A link for a plugin that is not installed
+name, its ID and the `input` text, and asks for confirmation first. A link for a plugin that is not installed
 only shows a message. `input` is optional, limited to 64 KiB of UTF-8, and returned by
 `chameleon.launch.input()` (nil when the plugin was started from the Plugins
 page). Treat it as untrusted data and validate it. This lets a web page hand a
