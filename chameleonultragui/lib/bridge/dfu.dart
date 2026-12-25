@@ -137,6 +137,12 @@ const int bleFlashDelay = 300;
 /// 32-bit words and doesn't check this, so other sizes corrupt the image.
 int bleDfuPacketSize(int writeLength) => writeLength - writeLength % 4;
 
+/// How long to wait for the reply to a command. The slowest ones take a few
+/// seconds: up to 6 s of lost radio contact, plus flash writes or the signature
+/// and hash checks. The bootloader resets itself after 30 s without progress,
+/// so nothing useful arrives later than that.
+const dfuReplyTimeout = Duration(seconds: 30);
+
 class DFUCommunicator {
   int baudrate = 115200;
   int dataFrameSof = 0x11;
@@ -170,6 +176,8 @@ class DFUCommunicator {
     _serialInstance = port;
   }
 
+  /// Throws a [TimeoutException] when the device doesn't reply. Don't send more
+  /// commands after that, a late reply could be taken for the next one's.
   Future<Uint8List?> sendCmd(DFUCommand cmd, Uint8List data) async {
     var packet = Uint8List.fromList([cmd.value, ...data]);
     if (!isBLE) {
@@ -193,9 +201,12 @@ class DFUCommunicator {
     log.d("Sending: ${bytesToHex(packet)}");
     await _serialInstance!.write(packet);
 
-    List<int>? readBuffer = await responseCompleter?.future;
+    List<int> readBuffer = await responseCompleter!.future.timeout(
+        dfuReplyTimeout,
+        onTimeout: () => throw TimeoutException(
+            "No reply to ${cmd.name}", dfuReplyTimeout));
 
-    if (readBuffer == null || readBuffer.isEmpty) {
+    if (readBuffer.isEmpty) {
       return null;
     }
 
@@ -253,6 +264,8 @@ class DFUCommunicator {
       mtu = ByteData.view(
               (await sendCmd(DFUCommand.getSerialMTU, Uint8List(0)))!.buffer)
           .getUint16(0, Endian.little);
+    } on TimeoutException {
+      rethrow;
     } catch (_) {
       mtu = 2051;
     }

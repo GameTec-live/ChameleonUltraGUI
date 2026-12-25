@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -16,6 +17,7 @@ class FakeBootloader extends AbstractSerial {
     required this.bleWriteLength,
     this.dropPacket,
     this.failWrite,
+    this.silentOn,
   }) : super(log: Logger(level: Level.off));
 
   @override
@@ -24,6 +26,11 @@ class FakeBootloader extends AbstractSerial {
   /// Index of a data packet that gets lost, or whose write throws.
   final int? dropPacket;
   final int? failWrite;
+
+  /// Command that gets no reply the first time, see [lateReply].
+  DFUCommand? silentOn;
+  void Function()? lateReply;
+  final List<int> commands = [];
 
   final List<int> executed = [];
   List<int> object = [];
@@ -52,6 +59,7 @@ class FakeBootloader extends AbstractSerial {
       return true;
     }
 
+    commands.add(command[0]);
     final payload = BytesBuilder();
     void addUint32(int value) => payload.add(
       Uint8List(4)..buffer.asByteData().setUint32(0, value, Endian.little),
@@ -72,12 +80,18 @@ class FakeBootloader extends AbstractSerial {
       addUint32(received.length);
       addUint32(calculateCRC32(received, 0));
     }
-    messageCallback([
+    void reply() => messageCallback([
       DFUCommand.response.value,
       command[0],
       DFUResponseCode.success.value,
       ...payload.toBytes(),
     ]);
+    if (command[0] == silentOn?.value) {
+      silentOn = null;
+      lateReply = reply;
+    } else {
+      reply();
+    }
     return true;
   }
 }
@@ -140,6 +154,49 @@ void main() {
       },
     );
   }
+
+  // The checksum is requested inside the resend loop, the others outside of it
+  for (final command in [
+    DFUCommand.createObject,
+    DFUCommand.calcChecSum,
+    DFUCommand.execute,
+  ]) {
+    testWidgets(
+      'gives up without a resend when ${command.name} gets no reply',
+      (tester) async {
+        final bootloader = FakeBootloader(
+          bleWriteLength: 244,
+          silentOn: command,
+        );
+        Object? error;
+        unawaited(flash(bootloader).catchError((Object e) => error = e));
+
+        await tester.pump(dfuReplyTimeout - const Duration(seconds: 1));
+        expect(error, isNull);
+        await tester.pump(const Duration(seconds: 3));
+        expect(error, isA<TimeoutException>());
+
+        bootloader.lateReply!();
+        await tester.pump(const Duration(minutes: 1));
+        expect(bootloader.commands.last, command.value);
+      },
+    );
+  }
+
+  testWidgets('a missing MTU reply is an error, not the default MTU', (
+    tester,
+  ) async {
+    final bootloader = FakeBootloader(
+      bleWriteLength: 244,
+      silentOn: DFUCommand.getSerialMTU,
+    );
+    final result = expectLater(
+      DFUCommunicator(bootloader.log, port: bootloader, viaBLE: true).getMTU(),
+      throwsA(isA<TimeoutException>()),
+    );
+    await tester.pump(dfuReplyTimeout);
+    await result;
+  });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
     test(
