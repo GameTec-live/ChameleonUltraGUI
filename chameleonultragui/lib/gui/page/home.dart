@@ -1,4 +1,5 @@
 import 'package:chameleonultragui/gui/component/error_page.dart';
+import 'package:chameleonultragui/gui/component/battery_tooltip.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/chameleon_settings.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/flash.dart';
@@ -255,6 +256,7 @@ class HomePageState extends State<HomePage> {
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
                                 IconButton(
+                                  tooltip: localizations.disconnect,
                                   onPressed: () async {
                                     // Disconnect
                                     await appState.disconnect(manual: true);
@@ -284,10 +286,8 @@ class HomePageState extends State<HomePage> {
                                         ConnectionType.ble
                                     ? Icons.bluetooth
                                     : Icons.usb),
-                                Tooltip(
-                                  message: localizations.battery_info(
-                                      batteryInfo.$2.percent,
-                                      batteryInfo.$2.voltage),
+                                BatteryTooltip(
+                                  battery: batteryInfo.$2,
                                   child: batteryInfo.$1,
                                 ),
                               ],
@@ -568,6 +568,7 @@ class HomePageState extends State<HomePage> {
                           Padding(
                             padding: const EdgeInsets.all(8.0),
                             child: IconButton(
+                              tooltip: localizations.device_settings,
                               onPressed: () => showDialog<String>(
                                   context: context,
                                   builder: (BuildContext dialogContext) =>
