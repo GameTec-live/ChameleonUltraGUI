@@ -1,5 +1,6 @@
 import 'package:chameleonultragui/gui/menu/dialogs/card/edit.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/dictionary/export.dart';
+import 'package:chameleonultragui/gui/menu/dialogs/slot/load.dart';
 import 'package:chameleonultragui/gui/menu/pages/dump_editor.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
@@ -271,6 +272,26 @@ class CardViewMenuState extends State<CardViewMenu> {
             runSpacing: 4,
             alignment: WrapAlignment.end,
             children: [
+              if (appState.communicator != null &&
+                  appState.connector?.isDFU != true)
+                IconButton(
+                  tooltip: localizations.load_to_slot,
+                  // Loading would interrupt work another page left running
+                  onPressed: appState.writeInProgress ||
+                          appState.deviceTaskActive
+                      ? null
+                      : () async {
+                          final done = await showDialog<bool>(
+                            context: context,
+                            builder: (_) =>
+                                LoadToSlotMenu(card: currentSavedCard),
+                          );
+                          if (done == true && context.mounted) {
+                            Navigator.pop(context);
+                          }
+                        },
+                  icon: const Icon(Icons.upload),
+                ),
               IconButton(
                 tooltip: localizations.move_card,
                 onPressed: () async {

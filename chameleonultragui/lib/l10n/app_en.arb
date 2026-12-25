@@ -938,5 +938,7 @@
   "active_slot": "Active",
   "replace_slot_title": "Replace the card in this slot?",
   "replace_slot_message": "Slot {slot} already holds {content}. Loading {card} overwrites it.",
-  "replace": "Replace"
+  "replace": "Replace",
+  "load_to_slot": "Load to slot",
+  "card_loaded_to_slot": "{card} loaded into slot {slot}"
 }
