@@ -4,6 +4,7 @@ import 'package:chameleonultragui/gui/component/mifare/classic.dart';
 import 'package:chameleonultragui/gui/page/read_card.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/general.dart';
+import 'package:chameleonultragui/helpers/mifare_classic/dump_analyzer.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/recovery.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/write/gen1.dart';
@@ -15,6 +16,17 @@ import 'package:flutter/material.dart';
 
 // Localizations
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
+
+/// Thrown before anything is written when the dump has sector trailers with
+/// inconsistent access bits, which can permanently lock the sector on the card.
+class InvalidSectorTrailerException implements Exception {
+  final String message; // localized, shown to the user
+
+  InvalidSectorTrailerException(this.message);
+
+  @override
+  String toString() => message;
+}
 
 class BaseMifareClassicWriteHelper extends AbstractWriteHelper {
   late MifareClassicRecovery recovery;
@@ -90,6 +102,32 @@ class BaseMifareClassicWriteHelper extends AbstractWriteHelper {
     throw UnimplementedError();
   }
 
+  /// Call before the first write: throws [InvalidSectorTrailerException] when a
+  /// trailer that would be written has access bits (bytes 6-8) that fail the
+  /// inverted-bit check. Empty blocks are never written, so they are fine.
+  void checkSectorTrailers(List<Uint8List> data) {
+    final invalidSectors = <int>[];
+    for (var sector = 0;
+        sector < mfClassicGetSectorCount(type, isEV1: isEV1);
+        sector++) {
+      final block = mfClassicGetSectorTrailerBlockBySector(sector);
+      if (data.length <= block || data[block].isEmpty) continue;
+
+      final trailer = data[block];
+      if (trailer.length != 16 ||
+          MifareClassicDumpAnalyzer.accessConditionValues(
+                  bytesToHex(trailer.sublist(6, 9))) ==
+              null) {
+        invalidSectors.add(sector);
+      }
+    }
+
+    if (invalidSectors.isNotEmpty) {
+      throw InvalidSectorTrailerException(recovery.localizations
+          .magic_invalid_sector_trailers(invalidSectors.join(', ')));
+    }
+  }
+
   @override
   Future<bool> writeData(
       CardSave card, Function(int writeProgress) update) async {
@@ -98,6 +136,8 @@ class BaseMifareClassicWriteHelper extends AbstractWriteHelper {
     if (type == MifareClassicType.none) {
       return false; // no MIFARE Classic card found
     }
+
+    checkSectorTrailers(data);
 
     if (await communicator.scan14443aTag() == null) {
       return false;

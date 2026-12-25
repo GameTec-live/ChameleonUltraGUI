@@ -117,6 +117,8 @@ class MifareClassicGen2WriteHelper extends BaseMifareClassicWriteHelper {
       return false; // no MIFARE Classic card found
     }
 
+    checkSectorTrailers(data);
+
     try {
       await communicator.scan14443aTag();
     } catch (e) {

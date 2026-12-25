@@ -273,6 +273,7 @@
       "tool": {"type": "String"}
     }
   },
+  "magic_invalid_sector_trailers": "Nothing was written. This dump has invalid access bits in its sector trailers, which could permanently lock those sectors on the card. Affected sectors: {sectors}. Read the card again with all keys, or enter valid access bits (default: FF 07 80) in the dump editor.",
   "skip_default_dictionary": "Skip default dictionary",
   "not_mifare_classic_card": "This card probably isn't Mifare Classic card",
   "magic_incompatible_card": "Your Magic card isn't compatible with this dump. Probably UID size or block count mismatch",

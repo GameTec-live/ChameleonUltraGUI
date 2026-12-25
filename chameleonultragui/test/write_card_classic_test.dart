@@ -8,7 +8,10 @@ import 'package:chameleonultragui/gui/page/write_card.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/recovery.dart';
+import 'package:chameleonultragui/helpers/mifare_classic/write/base.dart';
+import 'package:chameleonultragui/helpers/mifare_classic/write/gen1.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/write/gen2.dart';
+import 'package:chameleonultragui/helpers/mifare_classic/write/gen3.dart';
 import 'package:chameleonultragui/helpers/write.dart';
 import 'package:chameleonultragui/main.dart';
 import 'package:chameleonultragui/sharedprefsprovider.dart';
@@ -28,7 +31,8 @@ class _Card {
 }
 
 /// A Chameleon in reader mode with [card] on it (or none), answering the raw
-/// 14A commands the Gen1 writer sends.
+/// 14A commands the Gen1 writer sends and acking the authenticated writes the
+/// Gen2/Gen3 writers send.
 class _Reader extends ChameleonCommunicator {
   _Reader() : super(Logger(level: Level.off));
 
@@ -91,6 +95,17 @@ class _Reader extends ChameleonCommunicator {
   }
 
   @override
+  Future<bool> mf1WriteBlock(
+    int block,
+    int keyType,
+    Uint8List key,
+    Uint8List data,
+  ) async {
+    written.add(block);
+    return true;
+  }
+
+  @override
   Future<Uint8List> send14ARaw(
     Uint8List data, {
     int respTimeoutMs = 100,
@@ -148,14 +163,43 @@ final _gen1a1k = _Card(uid: [0x5E, 0xED, 0x00, 0x04], blocks: 64);
 final _gen1a4k = _Card(uid: [0x5E, 0xED, 0x00, 0x04], blocks: 256);
 final _ntag = _Card(uid: [4, 1, 2, 3, 4, 5, 6], blocks: 0, gen1a: false);
 
-CardSave _dump(TagType tag, int blocks) => CardSave(
+const _defaultAccess = [0xFF, 0x07, 0x80, 0x69];
+
+Uint8List _trailer(List<int> access, {int key = 0xFF}) => Uint8List.fromList([
+  ...List.filled(6, key),
+  ...access,
+  ...List.filled(6, key),
+]);
+
+/// A dump with valid trailers, except for the ones in [trailers] (by sector).
+CardSave _dump(
+  TagType tag,
+  int blocks, {
+  Map<int, Uint8List> trailers = const {},
+}) => CardSave(
   uid: '5E ED 00 04',
   name: 'Door',
   tag: tag,
   sak: 0x08,
   atqa: Uint8List.fromList([0x00, 0x04]),
-  data: List.generate(blocks, (i) => Uint8List(16)..fillRange(0, 16, i)),
+  data: List.generate(blocks, (i) {
+    final sector = mfClassicGetSectorByBlock(i);
+    return i == mfClassicGetSectorTrailerBlockBySector(sector)
+        ? trailers[sector] ?? _trailer(_defaultAccess)
+        : (Uint8List(16)..fillRange(0, 16, i));
+  }),
 );
+
+Future<MifareClassicRecovery> _recovery() async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = SharedPreferencesProvider();
+  await prefs.load();
+  return MifareClassicRecovery(
+    appState: ChameleonGUIState(prefs),
+    update: () {},
+    localizations: await AppLocalizations.delegate.load(const Locale('en')),
+  );
+}
 
 Future<_Reader> _openWriteCard(WidgetTester tester, CardSave dump) async {
   SharedPreferences.setMockInitialValues({});
@@ -324,6 +368,27 @@ void main() {
     });
   }
 
+  testWidgets('a dump with invalid access bits is refused with the reason', (
+    tester,
+  ) async {
+    final reader = await _openWriteCard(
+      tester,
+      _dump(
+        TagType.mifare1K,
+        64,
+        trailers: {3: Uint8List(16), 15: Uint8List(16)},
+      ),
+    );
+    reader.card = _gen1a1k;
+    await _pickCardAndGen1(tester);
+
+    await _tap(tester, _button('Write data'));
+
+    expect(reader.written, isEmpty);
+    expect(find.textContaining('sectors: 3, 15.'), findsOneWidget);
+    expect(find.text('Something went wrong in card writing'), findsNothing);
+  });
+
   testWidgets('a card on the reader the whole time is written', (tester) async {
     final reader = await _openWriteCard(tester, _dump(TagType.mifare1K, 64));
     reader.card = _gen1a1k;
@@ -336,23 +401,80 @@ void main() {
   });
 
   test('Gen2 does not report a write without a MIFARE Classic card', () async {
-    SharedPreferences.setMockInitialValues({});
-    final prefs = SharedPreferencesProvider();
-    await prefs.load();
     final reader = _Reader()
       ..reader = true
       ..card = _ntag;
     final helper = MifareClassicGen2WriteHelper(
       reader,
-      recovery: MifareClassicRecovery(
-        appState: ChameleonGUIState(prefs),
-        update: () {},
-        localizations: await AppLocalizations.delegate.load(const Locale('en')),
-      ),
+      recovery: await _recovery(),
     )..vanitySak = false;
     await helper.getCardType();
 
     expect(helper.type, MifareClassicType.none);
     expect(await helper.writeData(_dump(TagType.mifare1K, 64), (_) {}), false);
   });
+
+  for (final (gen, create) in [
+    ('Gen1', MifareClassicGen1WriteHelper.new),
+    ('Gen2', MifareClassicGen2WriteHelper.new),
+    ('Gen3', MifareClassicGen3WriteHelper.new),
+  ]) {
+    group('$gen sector trailers:', () {
+      late _Reader reader;
+      late BaseMifareClassicWriteHelper helper;
+
+      setUp(() async {
+        reader = _Reader()
+          ..reader = true
+          ..card = _Card(uid: [0x5E, 0xED, 0x00, 0x04], blocks: 20);
+        helper = create(reader, recovery: await _recovery())..vanitySak = false;
+        await helper.getCardType();
+        expect(helper.type, MifareClassicType.mini);
+      });
+
+      for (final (name, trailer) in [
+        ('all zero', Uint8List(16)),
+        ('keys with zero access bits', _trailer([0, 0, 0, 0])),
+        ('one flipped access bit', _trailer([0xFF, 0x07, 0x81, 0x69])),
+        ('truncated', Uint8List(6)),
+      ]) {
+        test('$name, nothing is written', () async {
+          // The last sector, so earlier ones would be written if the check
+          // wasn't done up front.
+          final dump = _dump(TagType.mifareMini, 20, trailers: {4: trailer});
+
+          await expectLater(
+            helper.writeData(dump, (_) {}),
+            throwsA(
+              isA<InvalidSectorTrailerException>().having(
+                (e) => e.message,
+                'message',
+                contains('sectors: 4.'),
+              ),
+            ),
+          );
+          expect(reader.written, isEmpty);
+        });
+      }
+
+      test('a valid non-default ACL is written', () async {
+        final dump = _dump(
+          TagType.mifareMini,
+          20,
+          trailers: {
+            4: _trailer([0x7F, 0x07, 0x88, 0x69]),
+          },
+        );
+
+        expect(await helper.writeData(dump, (_) {}), isTrue);
+        expect(reader.written, contains(19));
+      });
+
+      test('only sectors the card has are checked', () async {
+        final dump = _dump(TagType.mifare1K, 64, trailers: {15: Uint8List(16)});
+
+        expect(await helper.writeData(dump, (_) {}), isTrue);
+      });
+    });
+  }
 }

@@ -147,6 +147,7 @@ class WriteCardPageState extends State<WriteCardPage> {
     var localizations = AppLocalizations.of(context)!;
     SnackBar snackBar;
     bool success = false;
+    String? refusal; // why nothing was written
     updateProgress(0);
 
     try {
@@ -162,6 +163,8 @@ class WriteCardPageState extends State<WriteCardPage> {
       await helper!.getCardType();
       if (!mounted) return; // left the page, don't start writing
       success = await helper!.writeData(card!, updateProgress);
+    } on InvalidSectorTrailerException catch (e) {
+      refusal = e.message;
     } catch (_) {
       // e.g. the reader timed out, report it as a failed write
     }
@@ -177,12 +180,15 @@ class WriteCardPageState extends State<WriteCardPage> {
       );
     } else {
       snackBar = SnackBar(
-        content: Text(helper is BaseT55XXCardHelper
-            ? localizations.t55xx_failed_write(localizations.magic_failed_write,
-                localizations.tools, localizations.t55xx_password_cleaner)
-            : localizations.magic_failed_write),
-        // The T55xx message is longer; give it time to be read.
-        duration: helper is BaseT55XXCardHelper
+        content: Text(refusal ??
+            (helper is BaseT55XXCardHelper
+                ? localizations.t55xx_failed_write(
+                    localizations.magic_failed_write,
+                    localizations.tools,
+                    localizations.t55xx_password_cleaner)
+                : localizations.magic_failed_write)),
+        // These messages are longer; give them time to be read.
+        duration: refusal != null || helper is BaseT55XXCardHelper
             ? const Duration(seconds: 8)
             : const Duration(seconds: 4),
         action: SnackBarAction(
