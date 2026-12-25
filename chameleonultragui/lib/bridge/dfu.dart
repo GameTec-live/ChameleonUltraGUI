@@ -1,8 +1,8 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:async';
 import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/connector/serial_abstract.dart';
+import 'package:flutter/foundation.dart';
 import 'package:logger/logger.dart';
 import 'dart:math';
 
@@ -125,11 +125,26 @@ class DFUTransferError implements Exception {
   DFUTransferError(this.cause);
 }
 
+/// Packets sent between two checksum requests on iOS and macOS.
+const int appleBleWindow = 4;
+
+/// Time for the bootloader to finish pending flash writes and page erases. It
+/// drops packets when its queue is full. Nordic recommends 300-400 ms:
+/// `setPrepareDataObjectDelay` in their Android-DFU-Library.
+const int bleFlashDelay = 300;
+
+/// Rounds down to a multiple of 4. The bootloader writes packets to flash in
+/// 32-bit words and doesn't check this, so other sizes corrupt the image.
+int bleDfuPacketSize(int writeLength) => writeLength - writeLength % 4;
+
 class DFUCommunicator {
   int baudrate = 115200;
   int dataFrameSof = 0x11;
   int dataMaxLength = 512;
   int mtu = 0;
+
+  /// Packets to send before checking the received data, 0 to check only at the
+  /// end of each object.
   int prn = 0;
   bool isBLE = false;
   AbstractSerial? _serialInstance;
@@ -139,6 +154,13 @@ class DFUCommunicator {
 
   DFUCommunicator(this.log, {AbstractSerial? port, bool viaBLE = false}) {
     isBLE = viaBLE;
+    if (isBLE &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS)) {
+      // The plugin doesn't wait for CoreBluetooth there, which drops writes when
+      // its queue is full. A checksum reply proves that the queue was sent.
+      prn = appleBleWindow;
+    }
     if (port != null) {
       open(port);
     }
@@ -256,21 +278,32 @@ class DFUCommunicator {
 
     var crc = 0;
     var length = object['maxSize'] as int;
+    var packetSize = isBLE
+        ? bleDfuPacketSize(_serialInstance!.bleWriteLength)
+        : (mtu - 1) ~/ 2 - 1;
     for (var offset = 0; offset < firmwareBytes.length; offset += length) {
       var tries = 0;
       var crcBackup = crc;
       for (; tries < ((Platform.isIOS) ? 50 : 10); tries++) {
         await createObject(
             objectType, min(firmwareBytes.length - offset, length));
+        if (isBLE) {
+          await asyncSleep(bleFlashDelay);
+        }
 
         try {
           crc = await sendFirmware(
               firmwareBytes.sublist(
                   offset, min(firmwareBytes.length, offset + length)),
+              packetSize: packetSize,
               crc: crc,
               offset: offset);
         } on DFUTransferError {
           log.w("Got error, trying ($tries) to recover...");
+          if (isBLE) {
+            packetSize = defaultBleWriteLength;
+            await asyncSleep(bleFlashDelay);
+          }
           object = await selectObject(objectType);
           crc = crcBackup;
           continue;
@@ -290,9 +323,9 @@ class DFUCommunicator {
   }
 
   Future<int> sendFirmware(List<int> data,
-      {int crc = 0, int offset = 0}) async {
+      {required int packetSize, int crc = 0, int offset = 0}) async {
     log.d(
-        "Serial: Streaming Data: len:${data.length} offset:$offset crc:0x${crc.toRadixString(16).padLeft(8, '0')} mtu:$mtu");
+        "Serial: Streaming Data: len:${data.length} offset:$offset crc:0x${crc.toRadixString(16).padLeft(8, '0')} packet:$packetSize");
     Map<String, int> response = {'crc': 0, 'offset': 0};
 
     void validateCrc() {
@@ -309,9 +342,9 @@ class DFUCommunicator {
     }
 
     var currentPrn = 0;
-    for (int i = 0; i < data.length; i += (mtu - 1) ~/ 2 - 1) {
+    for (int i = 0; i < data.length; i += packetSize) {
       List<int> toTransmit =
-          data.sublist(i, min(i + (mtu - 1) ~/ 2 - 1, data.length));
+          data.sublist(i, min(i + packetSize, data.length));
 
       var packet = Uint8List.fromList([...toTransmit]);
 
@@ -341,23 +374,24 @@ class DFUCommunicator {
   }
 
   Future<void> delayedSend(Uint8List packet) async {
-    // Windows has some issues with transmitting data
-    // We work around it by sending message by parts with delay
-    var offsetSize = 128;
-    if (isBLE && !Platform.isMacOS) {
-      offsetSize = 20;
+    if (isBLE) {
+      try {
+        await _serialInstance!.write(packet, firmware: true);
+      } on Exception catch (e) {
+        throw DFUTransferError("Write: $e");
+      }
+      return;
     }
 
-    if (Platform.isWindows || Platform.isMacOS || isBLE) {
+    // Windows has some issues with transmitting data
+    // We work around it by sending message by parts with delay
+    const offsetSize = 128;
+    if (Platform.isWindows || Platform.isMacOS) {
       for (var offset = 0; offset < packet.length; offset += offsetSize) {
         await _serialInstance!.write(
             packet.sublist(
                 offset, offset + min(offsetSize, packet.length - offset)),
             firmware: true);
-      }
-
-      if (isBLE && (Platform.isIOS || Platform.isMacOS)) {
-        await asyncSleep(250);
       }
     } else {
       // Other OS: send as is

@@ -125,6 +125,9 @@ class AndroidSerial extends AbstractSerial {
   bool get isDFU => (bleSerial.isDFU || mobileSerial.isDFU);
 
   @override
+  int get bleWriteLength => bleSerial.bleWriteLength;
+
+  @override
   bool get pendingConnection => bleSerial.pendingConnection;
 
   @override

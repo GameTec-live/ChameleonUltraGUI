@@ -5,6 +5,10 @@ enum ChameleonDevice { none, ultra, lite }
 
 enum ConnectionType { none, usb, ble }
 
+/// BLE write payload that every link supports (default MTU of 23 minus 3 bytes
+/// of ATT header).
+const int defaultBleWriteLength = 20;
+
 class Chameleon {
   final dynamic port;
   final ChameleonDevice device;
@@ -30,6 +34,9 @@ abstract class AbstractSerial {
   dynamic messageCallback;
   dynamic activeDevicePort;
   VoidCallback? connectionStateCallback;
+
+  /// Largest BLE write that fits into one packet on the current connection.
+  int get bleWriteLength => defaultBleWriteLength;
 
   AbstractSerial({required this.log});
 

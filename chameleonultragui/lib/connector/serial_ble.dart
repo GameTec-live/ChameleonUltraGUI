@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:chameleonultragui/connector/serial_abstract.dart';
 import 'package:chameleonultragui/helpers/general.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_reactive_ble/flutter_reactive_ble.dart';
 
 // Regular
@@ -16,8 +16,19 @@ Uuid dfuUUID = Uuid.parse("FE59");
 Uuid dfuControl = Uuid.parse("8EC90001-F315-4F60-9FB8-838830DAEA50");
 Uuid dfuFirmware = Uuid.parse("8EC90002-F315-4F60-9FB8-838830DAEA50");
 
+// Largest MTU the firmware and the bootloader accept
+const int maxBleMtu = 247;
+const int attHeaderLength = 3;
+
+/// Converts the result of `requestMtu` to a write length. Android reports the
+/// MTU, iOS and macOS report the write length itself. The plugin reports a
+/// failed request as 0.
+int bleWriteLengthFromMtu(int mtu, {required bool includesHeader}) =>
+    (includesHeader ? mtu - attHeaderLength : mtu)
+        .clamp(defaultBleWriteLength, maxBleMtu - attHeaderLength);
+
 class BLESerial extends AbstractSerial {
-  FlutterReactiveBle flutterReactiveBle = FlutterReactiveBle();
+  final FlutterReactiveBle flutterReactiveBle;
   QualifiedCharacteristic? txCharacteristic;
   QualifiedCharacteristic? rxCharacteristic;
   QualifiedCharacteristic? firmwareCharacteristic;
@@ -26,7 +37,11 @@ class BLESerial extends AbstractSerial {
   Map<String, Chameleon> chameleonMap = {};
   bool inSearch = false;
 
-  BLESerial({required super.log});
+  @override
+  int bleWriteLength = defaultBleWriteLength;
+
+  BLESerial({required super.log, FlutterReactiveBle? ble})
+      : flutterReactiveBle = ble ?? FlutterReactiveBle();
 
   Future<List> availableDevices() async {
     if (inSearch) {
@@ -57,8 +72,11 @@ class BLESerial extends AbstractSerial {
     }, onError: (e) {
       log.e("Got BLE search error: $e");
       inSearch = false;
+      if (completer.isCompleted) {
+        return;
+      }
       if (Platform.isIOS) {
-        throw (e); // BLE is primary there, throw exception
+        completer.completeError(e); // BLE is primary there, show the error
       } else {
         completer.complete([]); // Other platforms: we don't care
       }
@@ -137,6 +155,38 @@ class BLESerial extends AbstractSerial {
     return ret;
   }
 
+  /// Requests larger packets and, for DFU, a shorter connection interval.
+  /// Best effort: failures are logged and leave the connection as it is.
+  /// Returns the usable write length.
+  Future<int> _tuneConnection(String deviceId, {required bool dfu}) async {
+    final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+    var writeLength = defaultBleWriteLength;
+
+    try {
+      writeLength = bleWriteLengthFromMtu(
+          await flutterReactiveBle.requestMtu(
+              deviceId: deviceId, mtu: maxBleMtu),
+          includesHeader: isAndroid);
+    } catch (e) {
+      log.w("MTU request failed: $e");
+    }
+    log.d("BLE write length: $writeLength");
+
+    // Only the bootloader wants the 11.25-15 ms interval of high priority. The
+    // application asks for 20-75 ms: it renegotiates a shorter interval after
+    // 5 s, and disconnects if the phone keeps refusing.
+    if (isAndroid && dfu && pendingConnection) {
+      try {
+        await flutterReactiveBle.requestConnectionPriority(
+            deviceId: deviceId, priority: ConnectionPriority.highPerformance);
+      } catch (e) {
+        log.w("Connection priority request failed: $e");
+      }
+    }
+
+    return writeLength;
+  }
+
   Future<bool> connectSpecificInternal(dynamic devicePort) async {
     Completer<bool> completer = Completer<bool>();
     List<Uuid> services = [nrfUUID, uartRX, uartTX];
@@ -155,6 +205,13 @@ class BLESerial extends AbstractSerial {
         .listen((connectionState) async {
       log.w(connectionState);
       if (connectionState.connectionState == DeviceConnectionState.connected) {
+        final writeLength = await _tuneConnection(connectionState.deviceId,
+            dfu: chameleonMap[devicePort]!.dfu);
+        if (!pendingConnection || completer.isCompleted) {
+          return; // Disconnected in the meantime
+        }
+        bleWriteLength = writeLength;
+
         if (chameleonMap[devicePort]!.dfu) {
           connected = true;
           pendingConnection = false;
@@ -260,7 +317,9 @@ class BLESerial extends AbstractSerial {
       }
     }, onError: (Object error) {
       log.e(error);
-      completer.complete(false);
+      if (!completer.isCompleted) {
+        completer.complete(false);
+      }
     });
 
     return completer.future;
@@ -270,6 +329,7 @@ class BLESerial extends AbstractSerial {
   Future<bool> performDisconnect() async {
     final hadState = hasConnectionState || connection != null;
     resetConnectionState();
+    bleWriteLength = defaultBleWriteLength;
     txCharacteristic = null;
     rxCharacteristic = null;
     firmwareCharacteristic = null;
