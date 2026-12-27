@@ -1,3 +1,4 @@
+import 'package:chameleonultragui/gui/component/indala_fields.dart';
 import 'package:chameleonultragui/gui/component/ioprox_fields.dart';
 import 'package:chameleonultragui/gui/component/mifare/vanity_sak_checkbox.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
@@ -324,6 +325,8 @@ class CardCreateMenuState extends State<CardCreateMenu> {
                                   validateHex(value, localizations)),
                         ]
                       ])),
+                  if (selectedType == TagType.indala)
+                    IndalaFields(uidController: uidController),
                   if (selectedType == TagType.ioProx)
                     IoProxFields(
                       versionController: ioProxVersionController,

@@ -75,6 +75,10 @@ class CardViewMenuState extends State<CardViewMenu> {
             hexToBytes(currentSavedCard.uid).length >= 4
         ? IoProxCard.fromUID(currentSavedCard.uid)
         : null;
+    final savedIndala = currentSavedCard.tag == TagType.indala
+        ? IndalaCard.fromUID(currentSavedCard.uid)
+        : null;
+    final indalaCard = savedIndala?.is26Bit == true ? savedIndala : null;
 
     return AlertDialog(
       title: Text(currentSavedCard.name,
@@ -87,7 +91,7 @@ class CardViewMenuState extends State<CardViewMenu> {
             children: [
               Expanded(
                 child: Text(
-                  "${localizations.uid}: ${ioProxCard == null ? uid : currentSavedCard.uid}",
+                  "${localizations.uid}: ${ioProxCard == null && indalaCard == null ? uid : currentSavedCard.uid}",
                   softWrap: true,
                   overflow: TextOverflow.visible,
                 ),
@@ -124,21 +128,26 @@ class CardViewMenuState extends State<CardViewMenu> {
               ),
             ],
           ),
-          if (ioProxCard != null)
-            for (final field in [
+          for (final field in [
+            if (ioProxCard != null) ...[
               (localizations.version, ioProxCard.version),
               (localizations.facility_code, ioProxCard.facilityCode),
               (localizations.card_number, ioProxCard.cardNumber),
-            ])
-              Row(children: [
-                Expanded(child: Text('${field.$1}: ${field.$2}')),
-                IconButton(
-                  tooltip: localizations.copy_field(field.$1),
-                  onPressed: () => Clipboard.setData(
-                      ClipboardData(text: field.$2.toString())),
-                  icon: const Icon(Icons.copy),
-                ),
-              ]),
+            ],
+            if (indalaCard != null) ...[
+              (localizations.facility_code, indalaCard.facilityCode),
+              (localizations.card_number, indalaCard.cardNumber),
+            ],
+          ])
+            Row(children: [
+              Expanded(child: Text('${field.$1}: ${field.$2}')),
+              IconButton(
+                tooltip: localizations.copy_field(field.$1),
+                onPressed: () => Clipboard.setData(
+                    ClipboardData(text: field.$2.toString())),
+                icon: const Icon(Icons.copy),
+              ),
+            ]),
           if (chameleonTagToFrequency(currentSavedCard.tag) ==
               TagFrequency.hf) ...[
             Row(

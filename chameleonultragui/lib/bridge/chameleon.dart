@@ -671,6 +671,17 @@ class ChameleonCommunicator {
     return JablotronCard.fromBytes(resp.data);
   }
 
+  Future<IndalaCard?> readIndala() async {
+    // The firmware spends up to 3 seconds on this scan
+    var resp = await sendCmd(ChameleonCommand.scanIndalaTag);
+
+    if (resp!.data.isEmpty) {
+      return null;
+    }
+
+    return IndalaCard.fromBytes(resp.data);
+  }
+
   Future<void> setEM410XEmulatorID(Uint8List uid) async {
     await sendCmd(ChameleonCommand.setEM410XemulatorID, data: uid);
   }
@@ -697,6 +708,10 @@ class ChameleonCommunicator {
 
   Future<void> setIdteckEmulatorID(Uint8List uid) async {
     await sendCmd(ChameleonCommand.setIdteckEmulatorID, data: uid);
+  }
+
+  Future<void> setIndalaEmulatorID(Uint8List uid) async {
+    await sendCmd(ChameleonCommand.setIndalaEmulatorID, data: uid);
   }
 
   Future<void> writeEM410XtoT55XX(
@@ -810,6 +825,15 @@ class ChameleonCommunicator {
     final keys =
         buildT55xxKeyTail(newKey, oldKeys, setPassword: setPassword);
     await sendCmd(ChameleonCommand.writeIdteckToT5577,
+        data: Uint8List.fromList([...uid, ...keys]));
+  }
+
+  Future<void> writeIndalaToT55XX(
+      Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys,
+      {bool? setPassword}) async {
+    final keys =
+        buildT55xxKeyTail(newKey, oldKeys, setPassword: setPassword);
+    await sendCmd(ChameleonCommand.writeIndalaToT5577,
         data: Uint8List.fromList([...uid, ...keys]));
   }
 
@@ -1213,6 +1237,11 @@ class ChameleonCommunicator {
   Future<IdteckCard> getIdteckEmulatorID() async {
     return IdteckCard.fromBytes(
         (await sendCmd(ChameleonCommand.getIdteckEmulatorID))!.data);
+  }
+
+  Future<IndalaCard> getIndalaEmulatorID() async {
+    return IndalaCard.fromBytes(
+        (await sendCmd(ChameleonCommand.getIndalaEmulatorID))!.data);
   }
 
   Future<DeviceSettings> getDeviceSettings() async {

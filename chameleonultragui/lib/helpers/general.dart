@@ -172,6 +172,8 @@ String chameleonTagToString(TagType tag, AppLocalizations localizations) {
     return "ioProx";
   } else if (tag == TagType.idteck) {
     return "IDTECK";
+  } else if (tag == TagType.indala) {
+    return "Indala";
   } else if (tag == TagType.ntag210) {
     return "NTAG210";
   } else if (tag == TagType.ntag212) {
@@ -466,7 +468,8 @@ List<TagType> getTagTypesByFrequency(TagFrequency frequency) {
       TagType.jablotron,
       TagType.pac,
       TagType.ioProx,
-      TagType.idteck
+      TagType.idteck,
+      TagType.indala
     ];
   }
 
@@ -584,6 +587,10 @@ LFCard getLFCardFromUID(TagType type, String uid) {
     return IdteckCard.fromUID(uid);
   }
 
+  if (type == TagType.indala) {
+    return IndalaCard.fromUID(uid);
+  }
+
   return EM410XCard.fromUID(uid, type: type);
 }
 
@@ -603,6 +610,8 @@ int uidSizeForLfTag(TagType type) {
   } else if (type == TagType.ioProx) {
     return 16;
   } else if (type == TagType.idteck) {
+    return 8;
+  } else if (type == TagType.indala) {
     return 8;
   }
 

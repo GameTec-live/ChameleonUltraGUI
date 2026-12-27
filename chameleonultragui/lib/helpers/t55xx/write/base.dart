@@ -359,6 +359,13 @@ class BaseT55XXCardHelper extends AbstractWriteHelper {
       // cannot read back the tag for verification. Assume the T55xx write
       // succeeded if the firmware did not raise an error.
       return true;
+    } else if (card.tag == TagType.indala) {
+      await communicator.writeIndalaToT55XX(hexToBytes(card.uid),
+          hexToBytes(newKey), _oldKeys,
+          setPassword: _setPasswordFlag);
+      await Future.delayed(const Duration(milliseconds: 500));
+      return await t55xxReadBack(
+          communicator.readIndala, bytesToHexSpace(hexToBytes(card.uid)));
     }
 
     return false;

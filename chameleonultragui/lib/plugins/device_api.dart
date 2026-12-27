@@ -73,6 +73,7 @@ extension _DeviceMethods on PluginApi {
       'device.readPac': (_) async => device.readPac(),
       'device.readIoProx': (_) async => device.readIoProx(),
       'device.readJablotron': (_) async => device.readJablotron(),
+      'device.readIndala': (_) async => device.readIndala(),
       'device.getDeviceChipID': (a) async {
         return await device.getDeviceChipID();
       },
@@ -195,6 +196,10 @@ extension _DeviceMethods on PluginApi {
         await device.setIdteckEmulatorID(PluginApi.bytes(a[0]));
         return null;
       },
+      'device.setIndalaEmulatorID': (a) async {
+        await device.setIndalaEmulatorID(PluginApi.bytes(a[0]));
+        return null;
+      },
       'device.writeEM410XtoT55XX': (a) =>
           _writeT55xx(device.writeEM410XtoT55XX, a),
       'device.writeHIDProxToT55XX': (a) =>
@@ -208,6 +213,8 @@ extension _DeviceMethods on PluginApi {
           _writeT55xx(device.writeIoProxToT55XX, a),
       'device.writeIdteckToT55XX': (a) =>
           _writeT55xx(device.writeIdteckToT55XX, a),
+      'device.writeIndalaToT55XX': (a) =>
+          _writeT55xx(device.writeIndalaToT55XX, a),
       'slots.setSlotTagName': (a) async {
         await device.setSlotTagName(
           a[0] as int,

@@ -1,3 +1,4 @@
+import 'package:chameleonultragui/gui/component/indala_fields.dart';
 import 'package:chameleonultragui/gui/component/ioprox_fields.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
@@ -451,6 +452,8 @@ class CardEditMenuState extends State<CardEditMenu> {
                           ],
                         ]
                       ])),
+                  if (selectedType == TagType.indala)
+                    IndalaFields(uidController: uidController),
                   if (selectedType == TagType.ioProx)
                     IoProxFields(
                       versionController: ioProxVersionController,
