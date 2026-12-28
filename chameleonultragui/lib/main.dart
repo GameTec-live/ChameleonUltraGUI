@@ -421,12 +421,8 @@ class _MainPageState extends State<MainPage> {
                       Text(localizations.link_action_slot_disabled(slot))));
               return;
             }
-            await communicator.activateSlot(slot - 1);
+            await _switchSlot(communicator, slot);
             appState.changesMade();
-            // activateSlot() drops the reply, so ask the device.
-            if (await communicator.getActiveSlot() != slot - 1) {
-              throw StateError('Slot $slot is not active');
-            }
             messenger.showSnackBar(SnackBar(
                 content: Text(localizations.link_action_slot_activated(slot))));
           } catch (error) {
@@ -436,12 +432,51 @@ class _MainPageState extends State<MainPage> {
           } finally {
             appState.setDeviceTask(this, false);
           }
+        case StepSlotLinkAction(:final step):
+          appState.setDeviceTask(this, true);
+          try {
+            final enabled = [
+              for (final slot in await communicator.getEnabledSlots())
+                slot.any(),
+            ];
+            final active = await communicator.getActiveSlot();
+            final target =
+                nextEnabledSlot(active: active, enabled: enabled, step: step);
+            if (target == null) {
+              messenger.showSnackBar(SnackBar(
+                  content:
+                      Text(localizations.link_action_no_other_slot(active + 1))));
+              return;
+            }
+            await _switchSlot(communicator, target + 1);
+            appState.changesMade();
+            messenger.showSnackBar(SnackBar(
+                content: Text(
+                    localizations.link_action_slot_activated(target + 1))));
+          } catch (error) {
+            appState.log?.e('Slot link failed', error: error);
+            messenger.showSnackBar(SnackBar(
+                content: Text(localizations.link_action_step_failed)));
+          } finally {
+            appState.setDeviceTask(this, false);
+          }
       }
     } on FormatException catch (error) {
       messenger.showSnackBar(SnackBar(
           content: Text(localizations.link_action_invalid(error.message))));
     } finally {
       _handlingActionLink = false;
+    }
+  }
+
+  /// Activates [slot], numbered 1 to 8 as the GUI shows it, and reads it back,
+  /// so a device that did not switch is reported instead of looking done.
+  Future<void> _switchSlot(
+      ChameleonCommunicator communicator, int slot) async {
+    await communicator.activateSlot(slot - 1);
+    // activateSlot() drops the reply, so ask the device.
+    if (await communicator.getActiveSlot() != slot - 1) {
+      throw StateError('Slot $slot is not active');
     }
   }
 

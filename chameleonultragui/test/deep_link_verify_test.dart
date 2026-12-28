@@ -554,6 +554,84 @@ void main() {
     await t.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('slots/next and slots/previous wrap around enabled slots', (
+    t,
+  ) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    device.active = 7; // Slot 8
+    await emit(t, 'cugui://slots/next');
+    expect(device.sent, [
+      'getEnabledSlots',
+      'getActiveSlot',
+      'activateSlot 0',
+      'getActiveSlot',
+    ]);
+    expect(find.text('Slot 1 is now active'), findsOneWidget);
+    await clearMessages(t);
+    device.sent.clear();
+    device.active = 0; // Slot 1
+    await emit(t, 'cugui://slots/previous');
+    expect(device.sent, [
+      'getEnabledSlots',
+      'getActiveSlot',
+      'activateSlot 7',
+      'getActiveSlot',
+    ]);
+    expect(find.text('Slot 8 is now active'), findsOneWidget);
+    expect(appState(t).deviceTaskActive, isFalse);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('slots/next skips a disabled slot', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    device.enabled[1] = false; // Slot 2
+    await emit(t, 'cugui://slots/next');
+    expect(device.sent, [
+      'getEnabledSlots',
+      'getActiveSlot',
+      'activateSlot 2',
+      'getActiveSlot',
+    ]);
+    expect(find.text('Slot 3 is now active'), findsOneWidget);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a step with no other enabled slot sends nothing', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    for (var slot = 1; slot < 8; slot++) {
+      device.enabled[slot] = false;
+    }
+    await emit(t, 'cugui://slots/next');
+    expect(device.sent, ['getEnabledSlots', 'getActiveSlot']);
+    expect(device.active, 0);
+    expect(
+      find.text('No other slot is enabled. Slot 1 is still active.'),
+      findsOneWidget,
+    );
+    expect(appState(t).deviceTaskActive, isFalse);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a step that did not switch is a failure', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    device.ignoreActivate = true;
+    await emit(t, 'cugui://slots/previous');
+    expect(device.sent, [
+      'getEnabledSlots',
+      'getActiveSlot',
+      'activateSlot 7',
+      'getActiveSlot',
+    ]);
+    expect(find.text('Could not switch to another slot'), findsOneWidget);
+    expect(find.text('Slot 8 is now active'), findsNothing);
+    expect(appState(t).deviceTaskActive, isFalse);
+    await t.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('a slot that did not switch or a device error is a failure', (
     t,
   ) async {
@@ -597,6 +675,8 @@ void main() {
     'cugui://read/hf',
     'cugui://read/lf/continuous',
     'cugui://slots/activate?slot=1',
+    'cugui://slots/next',
+    'cugui://slots/previous',
   ];
 
   Future<void> expectRefused(

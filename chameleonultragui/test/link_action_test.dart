@@ -33,6 +33,13 @@ void main() {
         );
       });
 
+      test('parses next and previous', () {
+        expect((parse('slots/next') as StepSlotLinkAction).step, 1);
+        expect((parse('slots/previous') as StepSlotLinkAction).step, -1);
+        expect((parse('slots/prev') as StepSlotLinkAction).step, -1);
+        expect((parse('SLOTS/next') as StepSlotLinkAction).step, 1);
+      });
+
       test('leaves page links and other hosts alone', () {
         for (final link in [
           'read',
@@ -90,12 +97,64 @@ void main() {
           'slots/activate/now?slot=1',
           'slots/activate/?slot=1',
           'slots/1',
+          'slots/NEXT',
+          'slots/next/now',
+          'slots/next/',
+          'slots/step',
         ]) {
           expect(() => parse(link), throwsFormatException, reason: link);
         }
       });
     });
   }
+
+  group('nextEnabledSlot', () {
+    List<bool> enabled(String pattern) => [
+          for (final c in pattern.split('')) c == '1',
+        ];
+
+    test('steps forward and wraps past slot 8', () {
+      final all = enabled('11111111');
+      expect(nextEnabledSlot(active: 0, enabled: all, step: 1), 1);
+      expect(nextEnabledSlot(active: 6, enabled: all, step: 1), 7);
+      expect(nextEnabledSlot(active: 7, enabled: all, step: 1), 0);
+    });
+
+    test('steps back and wraps past slot 1', () {
+      final all = enabled('11111111');
+      expect(nextEnabledSlot(active: 3, enabled: all, step: -1), 2);
+      expect(nextEnabledSlot(active: 0, enabled: all, step: -1), 7);
+    });
+
+    test('skips disabled slots in both directions', () {
+      // Slots 2 and 3 are disabled.
+      final slots = enabled('10011111');
+      expect(nextEnabledSlot(active: 0, enabled: slots, step: 1), 3);
+      expect(nextEnabledSlot(active: 3, enabled: slots, step: -1), 0);
+    });
+
+    test('never returns the active slot', () {
+      final only = enabled('10000000');
+      expect(nextEnabledSlot(active: 0, enabled: only, step: 1), isNull);
+      expect(nextEnabledSlot(active: 0, enabled: only, step: -1), isNull);
+    });
+
+    test('nothing enabled gives nothing', () {
+      expect(
+        nextEnabledSlot(active: 2, enabled: enabled('00000000'), step: 1),
+        isNull,
+      );
+    });
+
+    test('rejects a bad direction, slot or list', () {
+      final all = enabled('11111111');
+      expect(nextEnabledSlot(active: 0, enabled: all, step: 2), isNull);
+      expect(nextEnabledSlot(active: 0, enabled: all, step: 0), isNull);
+      expect(nextEnabledSlot(active: 8, enabled: all, step: 1), isNull);
+      expect(nextEnabledSlot(active: -1, enabled: all, step: 1), isNull);
+      expect(nextEnabledSlot(active: 0, enabled: [true, true], step: 1), isNull);
+    });
+  });
 
   test('upper-case scheme and host', () {
     final action = LinkAction.parse(Uri.parse('CUGUI://Slots/activate?slot=8'));

@@ -759,6 +759,8 @@
   "link_action_slot_activated": "Slot {slot} is now active",
   "link_action_slot_disabled": "Slot {slot} is disabled, so the link did not activate it. Enable the slot first.",
   "link_action_slot_failed": "Could not activate slot {slot}",
+  "link_action_no_other_slot": "No other slot is enabled. Slot {slot} is still active.",
+  "link_action_step_failed": "Could not switch to another slot",
   "plugin_dialog_title": "{name} - {kind}",
   "plugin_snackbar_text": "{name}: {message}",
   "plugin_dialog_info": "Info",

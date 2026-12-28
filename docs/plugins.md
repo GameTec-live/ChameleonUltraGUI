@@ -86,9 +86,14 @@ Deep links can also start a read or activate a slot, with either scheme:
 | `cugui://read/lf` | Opens the Read Card page and starts a single LF read |
 | `cugui://read/lf/continuous` | Opens the Read Card page and starts the LF continuous scan |
 | `cugui://slots/activate?slot=N` | Activates slot N, numbered 1 to 8 as the GUI shows it |
+| `cugui://slots/next` | Activates the next enabled slot, wrapping past slot 8 to slot 1 |
+| `cugui://slots/previous` | Activates the previous enabled slot, wrapping past slot 1 to slot 8 (`prev` also works) |
 
 A slot link only acts on an enabled slot: for a disabled slot the GUI sends
-nothing and shows a message. After activating, the GUI reads the active slot
+nothing and shows a message. `next` and `previous` step one slot at a time in
+that direction, skip disabled slots and wrap around, so they land on the next
+or previous enabled slot; when no other slot is enabled they send nothing and
+say so. After activating, the GUI reads the active slot
 back and reports a failure if the device did not switch. Read links do the
 same as the page's Read and Continuous scan buttons, so they need a Chameleon
 Ultra; a Chameleon Lite cannot read cards.
