@@ -1,10 +1,16 @@
 // Widget tests for deep links: the chameleonultra:// and cugui:// URL schemes
 // handled by MainPage through app_links. The app_links platform channels are
 // mocked, so the tests need neither a device nor the native plugin.
+import 'dart:async';
+
+import 'package:chameleonultragui/bridge/chameleon.dart';
+import 'package:chameleonultragui/connector/serial_abstract.dart';
 import 'package:chameleonultragui/gui/page/connect.dart';
 import 'package:chameleonultragui/gui/page/flashing.dart';
 import 'package:chameleonultragui/gui/page/plugins.dart';
+import 'package:chameleonultragui/gui/page/read_card.dart';
 import 'package:chameleonultragui/gui/page/tools.dart';
+import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/gui/page/saved_cards.dart';
 import 'package:chameleonultragui/gui/page/settings.dart';
 import 'package:chameleonultragui/gui/page/sync.dart';
@@ -16,11 +22,80 @@ import 'package:chameleonultragui/sync/sync_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logger/logger.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const events = EventChannel('com.llfbandit.app_links/events');
 const methods = MethodChannel('com.llfbandit.app_links/messages');
+
+/// Records every command a link makes the GUI send; no card is in the field.
+class _LinkTestDevice extends ChameleonCommunicator {
+  _LinkTestDevice() : super(Logger());
+  final sent = <String>[];
+  List<bool> enabled = List.filled(8, true);
+  int active = 0;
+  bool ignoreActivate = false;
+  bool failActivate = false;
+  Completer<void>? scanGate; // holds the HF scan open while set
+
+  @override
+  Future<ChameleonMessage?> sendCmd(
+    ChameleonCommand cmd, {
+    Uint8List? data,
+    Duration timeout = const Duration(seconds: 5),
+    bool skipReceive = false,
+    bool firstRun = false,
+  }) async {
+    sent.add(cmd.name);
+    throw StateError('Unexpected command ${cmd.name}');
+  }
+
+  @override
+  Future<bool> isReaderDeviceMode() async => true;
+  @override
+  Future<CardData?> scan14443aTag() async {
+    sent.add('scan14443aTag');
+    await scanGate?.future;
+    return null;
+  }
+
+  @override
+  Future<EM410XCard?> readEM410X() async {
+    sent.add('readEM410X');
+    return null;
+  }
+
+  @override
+  Future<HIDCard?> readHIDProx() async => null;
+  @override
+  Future<VikingCard?> readViking() async => null;
+  @override
+  Future<PacCard?> readPac() async => null;
+  @override
+  Future<IoProxCard?> readIoProx() async => null;
+  @override
+  Future<JablotronCard?> readJablotron() async => null;
+
+  @override
+  Future<List<EnabledSlotInfo>> getEnabledSlots() async {
+    sent.add('getEnabledSlots');
+    return [for (final slot in enabled) EnabledSlotInfo(hf: slot)];
+  }
+
+  @override
+  Future<void> activateSlot(int slot) async {
+    sent.add('activateSlot $slot');
+    if (failActivate) throw StateError('No reply');
+    if (!ignoreActivate) active = slot;
+  }
+
+  @override
+  Future<int> getActiveSlot() async {
+    sent.add('getActiveSlot');
+    return active;
+  }
+}
 
 void main() {
   late SharedPreferencesProvider prefs;
@@ -329,5 +404,340 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(PluginsPage), findsNothing);
+  });
+
+  // Read and slot action links. Connects a fake device while an offline
+  // page is open, so the home page does not query it.
+  Future<_LinkTestDevice> connectDevice(
+    WidgetTester t, {
+    ChameleonDevice type = ChameleonDevice.ultra,
+  }) async {
+    await emit(t, 'cugui://settings');
+    final device = _LinkTestDevice();
+    final state = appState(t);
+    state.connector!
+      ..connected = true
+      ..device = type;
+    state.communicator = device;
+    state.changesMade();
+    await t.pump();
+    return device;
+  }
+
+  // Drop the message on screen, so the next one cannot be mistaken for it.
+  Future<void> clearMessages(WidgetTester t) async {
+    t
+        .state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger))
+        .clearSnackBars();
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(SnackBar), findsNothing);
+  }
+
+  ReadCardPageState readPage(WidgetTester t) =>
+      t.state<ReadCardPageState>(find.byType(ReadCardPage));
+
+  for (final scheme in ['chameleonultra', 'cugui']) {
+    testWidgets('$scheme://read/hf opens the page and starts one read', (
+      t,
+    ) async {
+      await pumpApp(t);
+      final device = await connectDevice(t);
+      device.scanGate = Completer();
+      await emit(t, '$scheme://read/hf');
+      expect(find.byType(ReadCardPage), findsOneWidget);
+      expect(device.sent, ['scan14443aTag']);
+      // The read is running: the page and the app state both show it.
+      expect(readPage(t).scanInProgress, isTrue);
+      expect(appState(t).deviceTaskActive, isTrue);
+      device.scanGate!.complete();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(device.sent, ['scan14443aTag']);
+      expect(readPage(t).scanInProgress, isFalse);
+      expect(readPage(t).isContinuousHFScan, isFalse);
+      expect(appState(t).pendingLinkRead.value, isNull);
+      expect(appState(t).deviceTaskActive, isFalse);
+      expect(readPage(t).hfInfo.cardExist, isFalse); // no card in the field
+      await t.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('$scheme://slots/activate sends the slot number minus one', (
+      t,
+    ) async {
+      await pumpApp(t);
+      final device = await connectDevice(t);
+      await emit(t, '$scheme://slots/activate?slot=5');
+      expect(device.sent, [
+        'getEnabledSlots',
+        'activateSlot 4',
+        'getActiveSlot',
+      ]);
+      expect(find.text('Slot 5 is now active'), findsOneWidget);
+      expect(find.byType(SettingsMainPage), findsOneWidget);
+      expect(appState(t).deviceTaskActive, isFalse);
+      await t.pump(const Duration(seconds: 1));
+    });
+  }
+
+  testWidgets('read/lf starts one LF read on an already open page', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    await emit(t, 'cugui://read');
+    expect(find.byType(ReadCardPage), findsOneWidget);
+    expect(device.sent, isEmpty);
+    await emit(t, 'cugui://read/lf');
+    expect(device.sent, ['readEM410X']);
+    expect(readPage(t).scanInProgress, isFalse);
+    expect(readPage(t).lfInfo.cardExist, isFalse);
+    expect(appState(t).pendingLinkRead.value, isNull);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('continuous read links start the continuous scans', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    await emit(t, 'cugui://read/hf/continuous');
+    expect(readPage(t).isContinuousHFScan, isTrue);
+    expect(readPage(t).isContinuousLFScan, isFalse);
+    expect(device.sent, ['scan14443aTag']);
+    expect(appState(t).deviceTaskActive, isTrue);
+    // The running scan shows as Cancel, and blocks further links.
+    expect(find.text('Cancel'), findsOneWidget);
+    await emit(t, 'cugui://read/lf/continuous');
+    expect(readPage(t).isContinuousLFScan, isFalse);
+    expect(device.sent, ['scan14443aTag']);
+    readPage(t).stopContinuousHFScan();
+    await t.pump();
+    await clearMessages(t);
+    device.sent.clear();
+
+    await emit(t, 'cugui://read/lf/continuous');
+    expect(readPage(t).isContinuousLFScan, isTrue);
+    expect(readPage(t).isContinuousHFScan, isFalse);
+    expect(device.sent, ['readEM410X']);
+    readPage(t).stopContinuousLFScan();
+    await t.pump();
+    expect(appState(t).deviceTaskActive, isFalse);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('cugui://read opens the page without starting anything', (
+    t,
+  ) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    for (final link in ['cugui://read', 'chameleonultra://read/']) {
+      await emit(t, 'cugui://settings');
+      await emit(t, link);
+      expect(find.byType(ReadCardPage), findsOneWidget, reason: link);
+      expect(readPage(t).scanInProgress, isFalse);
+      expect(readPage(t).isContinuousHFScan, isFalse);
+      expect(readPage(t).isContinuousLFScan, isFalse);
+      expect(appState(t).pendingLinkRead.value, isNull);
+      expect(appState(t).deviceTaskActive, isFalse);
+    }
+    expect(device.sent, isEmpty);
+    expect(find.byType(SnackBar), findsNothing);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a disabled slot sends nothing but the enabled query', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    device.enabled[2] = false;
+    await emit(t, 'cugui://slots/activate?slot=3');
+    expect(device.sent, ['getEnabledSlots']);
+    expect(device.active, 0);
+    expect(find.textContaining('Slot 3 is disabled'), findsOneWidget);
+    expect(appState(t).deviceTaskActive, isFalse);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a slot that did not switch or a device error is a failure', (
+    t,
+  ) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    device.ignoreActivate = true;
+    await emit(t, 'cugui://slots/activate?slot=2');
+    expect(device.sent, ['getEnabledSlots', 'activateSlot 1', 'getActiveSlot']);
+    expect(find.text('Could not activate slot 2'), findsOneWidget);
+    expect(find.text('Slot 2 is now active'), findsNothing);
+    await clearMessages(t);
+    device.failActivate = true;
+    await emit(t, 'cugui://slots/activate?slot=4');
+    expect(find.text('Could not activate slot 4'), findsOneWidget);
+    expect(appState(t).deviceTaskActive, isFalse);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('malformed action links show a message and send nothing', (
+    t,
+  ) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    for (final link in [
+      'cugui://slots/activate',
+      'cugui://slots/activate?slot=9',
+      'cugui://slots/activate?slot=1&slot=2',
+      'cugui://slots/enable?slot=1',
+      'cugui://read/uhf',
+      'cugui://read/hf/continuous/now',
+    ]) {
+      await emit(t, link);
+      expect(find.textContaining('Invalid link'), findsOneWidget, reason: link);
+      expect(find.byType(SettingsMainPage), findsOneWidget, reason: link);
+      await clearMessages(t);
+    }
+    expect(device.sent, isEmpty);
+  });
+
+  const actionLinks = [
+    'cugui://read/hf',
+    'cugui://read/lf/continuous',
+    'cugui://slots/activate?slot=1',
+  ];
+
+  Future<void> expectRefused(
+    WidgetTester t,
+    _LinkTestDevice? device,
+    String message,
+  ) async {
+    for (final link in actionLinks) {
+      await emit(t, link);
+      expect(find.textContaining(message), findsOneWidget, reason: link);
+      expect(find.byType(ReadCardPage), findsNothing, reason: link);
+      expect(appState(t).pendingLinkRead.value, isNull, reason: link);
+      await clearMessages(t);
+    }
+    expect(device?.sent ?? const [], isEmpty);
+  }
+
+  const noDevice = 'needs a connected Chameleon';
+  const busy = 'Another plugin or task is running';
+
+  testWidgets('action links send nothing while offline', (t) async {
+    launchLinks = ['cugui://read/hf']; // cold start
+    await pumpApp(t);
+    expect(find.textContaining(noDevice), findsOneWidget);
+    expect(find.byType(ConnectPage), findsOneWidget);
+    await clearMessages(t);
+    await emit(t, 'cugui://settings');
+    await expectRefused(t, null, noDevice);
+    // Connected, but the communicator is gone.
+    final device = await connectDevice(t);
+    appState(t).communicator = null;
+    await expectRefused(t, device, noDevice);
+  });
+
+  testWidgets('action links send nothing in DFU mode', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    appState(t).connector!.isDFU = true;
+    await expectRefused(t, device, noDevice);
+    appState(t).connector!.isDFU = false;
+  });
+
+  testWidgets('action links send nothing while a connection is pending', (
+    t,
+  ) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    appState(t).connector!.pendingConnection = true;
+    await expectRefused(t, device, noDevice);
+  });
+
+  testWidgets('read links are refused on a Chameleon Lite', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t, type: ChameleonDevice.lite);
+    for (final link in actionLinks.take(2)) {
+      await emit(t, link);
+      expect(
+        find.text('Chameleon Lite does not support reading cards'),
+        findsOneWidget,
+      );
+      expect(find.byType(ReadCardPage), findsNothing);
+      expect(appState(t).pendingLinkRead.value, isNull);
+      await clearMessages(t);
+    }
+    expect(device.sent, isEmpty);
+    // The Lite still has slots.
+    await emit(t, actionLinks[2]);
+    expect(device.sent, contains('activateSlot 0'));
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('action links send nothing while a card write is running', (
+    t,
+  ) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    appState(t).writeInProgress = true;
+    await expectRefused(t, device, busy);
+  });
+
+  testWidgets('action links send nothing while a device task is running', (
+    t,
+  ) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    final owner = Object();
+    appState(t).setDeviceTask(owner, true);
+    await expectRefused(t, device, busy);
+    appState(t).setDeviceTask(owner, false);
+    await emit(t, actionLinks[2]);
+    expect(device.sent, contains('activateSlot 0'));
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('action links send nothing while a plugin is running', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    appState(t).pluginRunActive = true;
+    await expectRefused(t, device, busy);
+  });
+
+  testWidgets('action links send nothing while a dialog is open', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    showDialog<void>(
+      context: t.element(find.byType(SettingsMainPage)),
+      builder: (_) => const AlertDialog(title: Text('dlg')),
+    );
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    for (final link in actionLinks) {
+      await emit(t, link);
+      expect(find.text('dlg'), findsOneWidget);
+      expect(find.textContaining(busy), findsOneWidget, reason: link);
+      expect(find.byType(ReadCardPage, skipOffstage: false), findsNothing);
+      await clearMessages(t);
+    }
+    expect(device.sent, isEmpty);
+  });
+
+  testWidgets('a replayed slot link does not run twice', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    sink!.success('cugui://slots/activate?slot=6');
+    sink!.success('cugui://slots/activate?slot=6');
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    expect(device.sent, ['getEnabledSlots', 'activateSlot 5', 'getActiveSlot']);
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('a replayed read link does not start a second read', (t) async {
+    await pumpApp(t);
+    final device = await connectDevice(t);
+    sink!.success('cugui://read/hf/continuous');
+    sink!.success('cugui://read/hf/continuous');
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    expect(device.sent, ['scan14443aTag']);
+    expect(readPage(t).isContinuousHFScan, isTrue);
+    readPage(t).stopContinuousHFScan();
+    await t.pump(const Duration(seconds: 1));
   });
 }

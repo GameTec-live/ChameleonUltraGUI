@@ -75,6 +75,31 @@ page). Treat it as untrusted data and validate it. This lets a web page hand a
 payload to a plugin without copy and paste. A link is ignored with a message
 while another plugin runs or the GUI is reading, writing or recovering keys.
 
+## Action links
+
+Deep links can also start a read or activate a slot, with either scheme:
+
+| Link | What it does |
+| --- | --- |
+| `cugui://read/hf` | Opens the Read Card page and starts a single HF read |
+| `cugui://read/hf/continuous` | Opens the Read Card page and starts the HF continuous scan |
+| `cugui://read/lf` | Opens the Read Card page and starts a single LF read |
+| `cugui://read/lf/continuous` | Opens the Read Card page and starts the LF continuous scan |
+| `cugui://slots/activate?slot=N` | Activates slot N, numbered 1 to 8 as the GUI shows it |
+
+A slot link only acts on an enabled slot: for a disabled slot the GUI sends
+nothing and shows a message. After activating, the GUI reads the active slot
+back and reports a failure if the device did not switch. Read links do the
+same as the page's Read and Continuous scan buttons, so they need a Chameleon
+Ultra; a Chameleon Lite cannot read cards.
+
+These links need a connected device in normal (non-DFU) mode. Like plugin
+links, they are refused with a message while a plugin runs, the GUI is
+reading, writing or recovering keys, or a dialog or sub-page is open. A
+malformed link (unknown path, missing, repeated or out-of-range `slot`) shows
+a message and does nothing. `cugui://read` and `cugui://slots` without a path
+still only open the page.
+
 ## Execution and values
 
 Each invocation creates a fresh LuaLike runtime in a separate Dart isolate.

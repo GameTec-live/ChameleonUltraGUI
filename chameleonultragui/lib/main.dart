@@ -10,6 +10,7 @@ import 'package:chameleonultragui/gui/page/tools.dart';
 import 'package:chameleonultragui/gui/page/plugins.dart';
 import 'package:chameleonultragui/helpers/font.dart';
 import 'package:chameleonultragui/helpers/general.dart';
+import 'package:chameleonultragui/helpers/link_action.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:app_links/app_links.dart';
@@ -99,6 +100,9 @@ class ChameleonGUIState extends ChangeNotifier {
   void setDeviceTask(Object owner, bool active) =>
       active ? _deviceTasks.add(owner) : _deviceTasks.remove(owner);
   bool pluginRunActive = false; // A plugin run window is open
+  // A read requested by a deep link, waiting for the Read Card page to
+  // start it. The page clears it as soon as it takes the request.
+  final ValueNotifier<ReadLinkAction?> pendingLinkRead = ValueNotifier(null);
 
   // Flashing easter egg
   bool easterEgg = false;
@@ -122,6 +126,7 @@ class ChameleonGUIState extends ChangeNotifier {
     if (connector == null || !connector!.connected) {
       communicator = null;
       progress = null;
+      pendingLinkRead.value = null;
     }
     notifyListeners();
   }
@@ -158,6 +163,7 @@ class ChameleonGUIState extends ChangeNotifier {
     }
     communicator = null;
     progress = null;
+    pendingLinkRead.value = null;
     notifyListeners();
   }
 
@@ -186,6 +192,7 @@ class _MainPageState extends State<MainPage> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<Uri>? _linkSubscription;
   bool _handlingPluginLink = false;
+  bool _handlingActionLink = false;
 
   @override
   void initState() {
@@ -218,6 +225,13 @@ class _MainPageState extends State<MainPage> {
     // chameleonultra://plugin/run?id=...: run an installed plugin.
     if (uri.host.toLowerCase() == 'plugin') {
       _handlePluginLink(uri);
+      return;
+    }
+    // chameleonultra://read/hf or chameleonultra://slots/activate?slot=1:
+    // start a read or activate a slot. Without a path these are page links.
+    if (const {'read', 'slots'}.contains(uri.host.toLowerCase()) &&
+        uri.pathSegments.isNotEmpty) {
+      _handleActionLink(uri);
       return;
     }
     // chameleonultra://<action>[?param=value] or cugui://<action>[?param=value]
@@ -274,6 +288,8 @@ class _MainPageState extends State<MainPage> {
     final appState = Provider.of<ChameleonGUIState>(context, listen: false);
     // Same rule as page links, plus no device task or plugin run in flight.
     if (_handlingPluginLink ||
+        _handlingActionLink ||
+        appState.pendingLinkRead.value != null ||
         appState.pluginRunActive ||
         appState.writeInProgress ||
         appState.deviceTaskActive ||
@@ -338,6 +354,94 @@ class _MainPageState extends State<MainPage> {
           content: Text(localizations.plugin_link_invalid(error.message))));
     } finally {
       _handlingPluginLink = false;
+    }
+  }
+
+  /// Handles the read and slot links described in [LinkAction].
+  /// Sends nothing unless a device is connected and nothing else is running.
+  Future<void> _handleActionLink(Uri uri) async {
+    final context = _navigatorKey.currentContext;
+    if (context == null) {
+      // Cold start: the navigator is not built yet.
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _handleActionLink(uri));
+      return;
+    }
+    final localizations = AppLocalizations.of(context)!;
+    final messenger = ScaffoldMessenger.of(context);
+    final appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    // Same rule as plugin links: one thing at a time.
+    if (_handlingActionLink ||
+        _handlingPluginLink ||
+        appState.pendingLinkRead.value != null ||
+        appState.pluginRunActive ||
+        appState.writeInProgress ||
+        appState.deviceTaskActive ||
+        (_navigatorKey.currentState?.canPop() ?? false)) {
+      messenger.showSnackBar(
+          SnackBar(content: Text(localizations.plugin_link_busy)));
+      return;
+    }
+    _handlingActionLink = true;
+    try {
+      final action = LinkAction.parse(uri);
+      if (action == null) return;
+      final connector = appState.connector;
+      final communicator = appState.communicator;
+      if (communicator == null ||
+          connector == null ||
+          !connector.connected ||
+          connector.isDFU ||
+          connector.pendingConnection) {
+        messenger.showSnackBar(
+            SnackBar(content: Text(localizations.link_action_no_device)));
+        return;
+      }
+      switch (action) {
+        case ReadLinkAction():
+          // Same answer as the page's own buttons: only the Ultra reads.
+          if (connector.device != ChameleonDevice.ultra) {
+            messenger.showSnackBar(
+                SnackBar(content: Text(localizations.lite_no_read)));
+            return;
+          }
+          // ReadCardPage is built without arguments, so it picks the
+          // request up from the app state once it is on screen.
+          appState.pendingLinkRead.value = action;
+          if (mounted && selectedIndex != 3) {
+            setState(() => selectedIndex = 3); // Read Card page
+          }
+        case ActivateSlotLinkAction(:final slot):
+          appState.setDeviceTask(this, true);
+          try {
+            // A disabled slot cannot emulate anything: leave the device alone.
+            if (!(await communicator.getEnabledSlots())[slot - 1].any()) {
+              messenger.showSnackBar(SnackBar(
+                  content:
+                      Text(localizations.link_action_slot_disabled(slot))));
+              return;
+            }
+            await communicator.activateSlot(slot - 1);
+            appState.changesMade();
+            // activateSlot() drops the reply, so ask the device.
+            if (await communicator.getActiveSlot() != slot - 1) {
+              throw StateError('Slot $slot is not active');
+            }
+            messenger.showSnackBar(SnackBar(
+                content: Text(localizations.link_action_slot_activated(slot))));
+          } catch (error) {
+            appState.log?.e('Slot link failed', error: error);
+            messenger.showSnackBar(SnackBar(
+                content: Text(localizations.link_action_slot_failed(slot))));
+          } finally {
+            appState.setDeviceTask(this, false);
+          }
+      }
+    } on FormatException catch (error) {
+      messenger.showSnackBar(SnackBar(
+          content: Text(localizations.link_action_invalid(error.message))));
+    } finally {
+      _handlingActionLink = false;
     }
   }
 
