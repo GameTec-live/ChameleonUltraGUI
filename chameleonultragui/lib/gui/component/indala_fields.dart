@@ -23,7 +23,10 @@ class _IndalaFieldsState extends State<IndalaFields> {
   /// parity and checksum can differ from the encoder's, so this frame is put
   /// back when the fields return to its values.
   IndalaCard? originalCard;
-  bool updatingUid = false;
+
+  /// The UID these fields already match. The controller also notifies when only
+  /// the cursor moves, which must not replace [originalCard].
+  String? syncedUid;
 
   IndalaCard? get currentCard {
     final hex = widget.uidController.text.replaceAll(' ', '');
@@ -50,9 +53,10 @@ class _IndalaFieldsState extends State<IndalaFields> {
   }
 
   void readUid() {
-    if (updatingUid) {
+    if (widget.uidController.text == syncedUid) {
       return;
     }
+    syncedUid = widget.uidController.text;
     originalCard = currentCard;
     facilityCodeController.text = originalCard?.facilityCode.toString() ?? '';
     cardNumberController.text = originalCard?.cardNumber.toString() ?? '';
@@ -74,9 +78,8 @@ class _IndalaFieldsState extends State<IndalaFields> {
         ? original
         : IndalaCard.fromFields(
             facilityCode: facilityCode, cardNumber: cardNumber);
-    updatingUid = true;
+    syncedUid = card.toString();
     widget.uidController.text = card.toString();
-    updatingUid = false;
   }
 
   @override

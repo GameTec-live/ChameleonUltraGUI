@@ -210,6 +210,9 @@ void main() {
     await _enter(tester, 'Facility Code', '131');
     expect(uid.text, 'A0 00 00 00 D1 82 1A 72');
 
+    // Moving the cursor in the UID isn't an edit
+    uid.selection = const TextSelection.collapsed(offset: 0);
+
     // Back at the scanned values: its own check bits, not the encoder's
     await _enter(tester, 'Card number', '1337');
     await _enter(tester, 'Facility Code', '123');
