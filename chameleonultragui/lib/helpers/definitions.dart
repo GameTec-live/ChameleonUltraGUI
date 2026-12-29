@@ -808,6 +808,14 @@ class PyramidCard extends LFCard {
       );
     }
 
+    if (length == 35) {
+      return (
+        formatLength: 35,
+        facilityCode: read(64, 17),
+        cardNumber: read(81, 16),
+      );
+    }
+
     if (length == 45) {
       return (
         formatLength: 42,

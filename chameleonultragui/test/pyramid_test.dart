@@ -42,6 +42,7 @@ class _FakeCommunicator extends ChameleonCommunicator {
 // Synthetic frames. The first three are the fixtures of the upstream CLI's
 // decoder: 26-bit, 42-bit, and a length the CLI does not know.
 const standard26 = '00010101010101010101014fba92b901';
+const standard35 = '00010101010101010102017c8029e632';
 const standard42 = '00010101010101011c1389d5f2bcf101';
 const standardOther = '0001010101010101010108010280e501';
 // Not a real card: 16 bytes that lack the standard preamble.
@@ -56,6 +57,7 @@ void main() {
     test('decodes a standard frame like the CLI', () {
       const cases = [
         (standard26, 26, 123, 45678),
+        (standard35, 35, 1000, 1337),
         (standard42, 42, 777, 2309737967),
         (standardOther, 30, null, 12345),
       ];
