@@ -367,7 +367,8 @@ class BaseT55XXCardHelper extends AbstractWriteHelper {
       // decodes a T55xx copy of a Pyramid card only rarely. So an answer
       // to the read-back must match, and no answer is not a failure.
       var newCard = await communicator.readPyramid();
-      return newCard == null || newCard.toString() == card.uid;
+      return newCard == null ||
+          newCard.toString() == bytesToHexSpace(hexToBytes(card.uid));
     }
 
     return false;

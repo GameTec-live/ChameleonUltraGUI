@@ -309,6 +309,19 @@ void main() {
       expect(await write.writeData(savedCard(), (_) {}), isTrue);
     });
 
+    test('compares the read-back whatever the case and spacing', () async {
+      // Imported cards and plugins may give the hex without spaces.
+      for (final uid in [standard26, standard26.toUpperCase()]) {
+        final write = helper({
+          ChameleonCommand.writePyramidToT5577: (tagOk, Uint8List(0)),
+          ChameleonCommand.scanPyramidTag: (tagOk, hexToBytes(standard26)),
+        });
+        final card = CardSave(uid: uid, name: 'Pyramid', tag: TagType.pyramid);
+
+        expect(await write.writeData(card, (_) {}), isTrue, reason: uid);
+      }
+    });
+
     test('fails when the read-back answers another frame', () async {
       final write = helper({
         ChameleonCommand.writePyramidToT5577: (tagOk, Uint8List(0)),
