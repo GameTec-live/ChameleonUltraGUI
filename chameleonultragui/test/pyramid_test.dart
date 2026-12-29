@@ -124,9 +124,9 @@ void main() {
 
     test('uses the command numbers of the firmware', () {
       expect(ChameleonCommand.scanPyramidTag.value, 3021);
-      expect(ChameleonCommand.writePyramidToT5577.value, 3037);
-      expect(ChameleonCommand.setPyramidEmulatorID.value, 5018);
-      expect(ChameleonCommand.getPyramidEmulatorID.value, 5019);
+      expect(ChameleonCommand.writePyramidToT5577.value, 3066);
+      expect(ChameleonCommand.setPyramidEmulatorID.value, 5044);
+      expect(ChameleonCommand.getPyramidEmulatorID.value, 5045);
     });
   });
 
@@ -156,7 +156,7 @@ void main() {
       expect(await _FakeCommunicator({}).readPyramid(), isNull);
     });
 
-    test('stores the frame of the slot with command 5018', () async {
+    test('stores the frame of the slot with command 5044', () async {
       final raw = hexToBytes(otherLayout);
       final communicator = _FakeCommunicator({
         ChameleonCommand.setPyramidEmulatorID: (ok, Uint8List(0)),
@@ -164,7 +164,7 @@ void main() {
 
       await communicator.setPyramidEmulatorID(raw);
 
-      expect(communicator.sent.single.$1.value, 5018);
+      expect(communicator.sent.single.$1.value, 5044);
       expect(communicator.sent.single.$2, raw);
     });
 
@@ -194,7 +194,7 @@ void main() {
       }
     });
 
-    test('reads the frame of the slot with command 5019', () async {
+    test('reads the frame of the slot with command 5045', () async {
       final raw = hexToBytes(standard26);
       final communicator = _FakeCommunicator({
         ChameleonCommand.getPyramidEmulatorID: (ok, raw),
@@ -202,7 +202,7 @@ void main() {
 
       final card = await communicator.getPyramidEmulatorID();
 
-      expect(communicator.sent.single.$1.value, 5019);
+      expect(communicator.sent.single.$1.value, 5045);
       expect(card.uid, raw);
     });
 
@@ -227,7 +227,7 @@ void main() {
       },
     );
 
-    test('writes to T55xx with command 3037 and the key fields', () async {
+    test('writes to T55xx with command 3066 and the key fields', () async {
       final raw = hexToBytes(standard26);
       final newKey = hexToBytes('11223344');
       final currentKey = hexToBytes('55667788');
@@ -249,7 +249,7 @@ void main() {
 
         final (command, data) = communicator.sent.single;
 
-        expect(command.value, 3037);
+        expect(command.value, 3066);
         expect(
           data,
           Uint8List.fromList([

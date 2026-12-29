@@ -114,7 +114,7 @@ enum ChameleonCommand {
   writePacToT5577(3015),
   writeIdteckToT5577(3018),
   scanPyramidTag(3021),
-  writePyramidToT5577(3037),
+  writePyramidToT5577(3066),
   ioProxDecodeRaw(3012),
   ioProxComposeID(3013),
   adcGenericRead(3009),
@@ -194,8 +194,8 @@ enum ChameleonCommand {
 
   setIdteckEmulatorID(5012),
   getIdteckEmulatorID(5013),
-  setPyramidEmulatorID(5018),
-  getPyramidEmulatorID(5019);
+  setPyramidEmulatorID(5044),
+  getPyramidEmulatorID(5045);
 
   const ChameleonCommand(this.value);
   final int value;
