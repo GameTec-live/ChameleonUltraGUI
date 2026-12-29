@@ -15,6 +15,7 @@ import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/write/base.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/write/base.dart';
+import 'package:chameleonultragui/helpers/t55xx/keys.dart';
 import 'package:chameleonultragui/helpers/t55xx/write/base.dart';
 import 'package:chameleonultragui/main.dart';
 import 'package:chameleonultragui/sharedprefsprovider.dart';
@@ -40,14 +41,18 @@ class PluginApi {
   final BuildContext context;
   final ChameleonGUIState app;
   final Plugin plugin;
+
+  /// Text passed by a `chameleonultra://plugin/run` link, if any.
+  final String? launchInput;
   final Map<String, ApiMethod> methods = {};
   MifareClassicRecovery? _recovery;
   bool _cancelled = false;
   RecoveryOperation? _nativeOperation;
   VoidCallback? _closeDialog;
 
-  PluginApi(this.context, this.app, this.plugin) {
+  PluginApi(this.context, this.app, this.plugin, {this.launchInput}) {
     methods.addAll({
+      'launch.input': (_) => launchInput,
       'ui.info': (a) => _dialog(pluginLocalizations.plugin_dialog_info, a),
       'ui.warning': (a) =>
           _dialog(pluginLocalizations.plugin_dialog_warning, a),
@@ -308,8 +313,12 @@ class PluginApi {
     }
     if (helper is BaseT55XXCardHelper) {
       helper.currentKey = options['currentKey'] as String? ?? '00000000';
-      helper.newKey = options['newKey'] as String? ?? '00000000';
+      final newKey = options['newKey'] as String?;
+      helper.newKey = newKey ?? t55xxNoPasswordKey;
+      // Any given key is set as the password, 00000000 included.
+      helper.setPassword = newKey != null;
       try {
+        helper.passwordOptIn = await device.isT55xxPasswordOptIn();
         return await helper.writeData(card, (_) {});
       } finally {
         helper.currentKeyController.dispose();

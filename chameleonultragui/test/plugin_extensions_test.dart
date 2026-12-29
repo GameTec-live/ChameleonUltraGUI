@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
+import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/generated/i18n/app_localizations.dart';
 
 import 'package:chameleonultragui/main.dart';
@@ -140,6 +141,78 @@ void main() {
       ]);
     },
   );
+
+  for (final (optIn, options, tail) in [
+    (true, "{newKey = 'AABBCCDD'}", 'AABBCCDD0000000020206666512436481992042702'),
+    (true, '{}', '000000000000000020206666512436481992042701'),
+    (false, "{newKey = 'AABBCCDD'}", 'AABBCCDD000000005124364819920427'),
+    (true, "{newKey = '00000000'}", '000000000000000020206666512436481992042702'),
+    (false, '{}', '00000000000000005124364819920427'),
+  ]) {
+    testWidgets('T55xx write with $options, opt-in firmware: $optIn', (
+      tester,
+    ) async {
+      final device = _T55xxDevice(optIn);
+      app.connector = _PreferenceSerial();
+      app.communicator = device;
+      app.sharedPreferencesProvider.setCards([
+        CardSave(name: 'Badge', uid: 'AB CD EF 01 23', tag: TagType.em410X),
+      ]);
+      final plugin = Plugin(
+        name: 'Write',
+        code:
+            'assert(chameleon.cards.write(chameleon.cards.list()[1], $options))',
+      );
+      late PluginApi api;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              api = PluginApi(context, app, plugin);
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => PluginRuntime().run(plugin, api.methods.keys, api.call),
+      );
+      expect(
+        bytesToHex(device.writes.single).toUpperCase(),
+        'ABCDEF0123$tail',
+      );
+    });
+  }
+
+  for (final optIn in [true, false]) {
+    testWidgets('T55xx device writes, opt-in firmware: $optIn', (tester) async {
+      final device = _T55xxDevice(optIn);
+      app.connector = _PreferenceSerial();
+      app.communicator = device;
+      await run(tester, '''
+        local device = chameleon.device
+        assert(device.isT55xxPasswordOptIn() == $optIn)
+        for _, write in ipairs({
+          device.writeEM410XtoT55XX, device.writeHIDProxToT55XX,
+          device.writeVikingToT55XX, device.writeJablotronToT55XX,
+          device.writePacToT55XX, device.writeIoProxToT55XX,
+          device.writeIdteckToT55XX, device.writePyramidToT55XX,
+        }) do
+          write({1, 2, 3, 4, 5}, {0, 0, 0, 0}, {{32, 32, 102, 102}})
+          write({1, 2, 3, 4, 5}, nil, {{32, 32, 102, 102}})
+        end
+      ''');
+      const request = '01020304050000000020206666';
+      expect(device.writes.map(bytesToHex), [
+        for (var i = 0; i < 8; i++) ...[
+          optIn ? '${request}02' : request,
+          optIn ? '${request}01' : request,
+        ],
+      ]);
+    });
+  }
 
   testWidgets(
     'loading EV1 dumps initializes a 2K emulator and preserves all 72 blocks',
@@ -434,4 +507,39 @@ class _SlotDevice extends ChameleonCommunicator {
   ) async {}
   @override
   Future<void> saveSlotData() async {}
+}
+
+/// Answers the T55xx feature query and keeps the T55xx write requests.
+class _T55xxDevice extends ChameleonCommunicator {
+  final bool optIn;
+  final writes = <Uint8List>[];
+
+  _T55xxDevice(this.optIn) : super(Logger(level: Level.off));
+
+  @override
+  Future<ChameleonMessage?> sendCmd(
+    ChameleonCommand cmd, {
+    Uint8List? data,
+    Duration timeout = const Duration(seconds: 5),
+    bool skipReceive = false,
+    bool firstRun = false,
+  }) async {
+    if (cmd.name.startsWith('write')) writes.add(data!);
+    return ChameleonMessage(
+      command: cmd.value,
+      status: cmd.name.startsWith('write') ? 0x40 : 0x68,
+      data: switch (cmd) {
+        ChameleonCommand.getDeviceCapabilities => Uint8List.fromList([
+          if (optIn)
+            ...u16ToBytes(ChameleonCommand.getT55xxWriteFeatures.value),
+        ]),
+        ChameleonCommand.getT55xxWriteFeatures => Uint8List.fromList([1]),
+        ChameleonCommand.scanEM410Xtag => Uint8List.fromList([
+          ...u16ToBytes(TagType.em410X.value),
+          ...writes.last.sublist(0, 5),
+        ]),
+        _ => Uint8List(0),
+      },
+    );
+  }
 }

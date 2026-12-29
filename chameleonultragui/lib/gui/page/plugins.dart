@@ -177,12 +177,7 @@ class _PluginsPageState extends State<PluginsPage> {
   }
 
   Future<void> _run(Plugin plugin) async {
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) =>
-          _PluginRun(plugin: plugin, app: context.read<ChameleonGUIState>()),
-    );
+    await runPlugin(context, context.read<ChameleonGUIState>(), plugin);
   }
 
   @override
@@ -477,10 +472,36 @@ class _PluginEditorState extends State<_PluginEditor> {
   );
 }
 
+/// Shows the run window for [plugin]. [input] is returned to Lua by
+/// `chameleon.launch.input()`; it is set when a launch link started the run.
+/// Page and link launches share [ChameleonGUIState.pluginRunActive], so two
+/// runs never drive the device at the same time; returns false without
+/// running when another run is still active.
+Future<bool> runPlugin(
+  BuildContext context,
+  ChameleonGUIState app,
+  Plugin plugin, {
+  String? input,
+}) async {
+  if (app.pluginRunActive) return false;
+  app.pluginRunActive = true;
+  try {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _PluginRun(plugin: plugin, app: app, input: input),
+    );
+    return true;
+  } finally {
+    app.pluginRunActive = false;
+  }
+}
+
 class _PluginRun extends StatefulWidget {
   final Plugin plugin;
   final ChameleonGUIState app;
-  const _PluginRun({required this.plugin, required this.app});
+  final String? input;
+  const _PluginRun({required this.plugin, required this.app, this.input});
   @override
   State<_PluginRun> createState() => _PluginRunState();
 }
@@ -501,7 +522,12 @@ class _PluginRunState extends State<_PluginRun> {
   }
 
   Future<void> _run() async {
-    _api = PluginApi(context, widget.app, widget.plugin);
+    _api = PluginApi(
+      context,
+      widget.app,
+      widget.plugin,
+      launchInput: widget.input,
+    );
     try {
       await _runtime.run(
         widget.plugin,

@@ -9,6 +9,8 @@ import 'package:chameleonultragui/gui/page/saved_cards.dart';
 import 'package:chameleonultragui/gui/page/settings.dart';
 import 'package:chameleonultragui/gui/page/sync.dart';
 import 'package:chameleonultragui/main.dart';
+import 'package:chameleonultragui/plugins/plugin.dart';
+import 'package:chameleonultragui/plugins/store.dart';
 import 'package:chameleonultragui/sharedprefsprovider.dart';
 import 'package:chameleonultragui/sync/sync_service.dart';
 import 'package:flutter/material.dart';
@@ -308,5 +310,24 @@ void main() {
     await emit(t, 'https://cards');
     expect(find.byType(SettingsMainPage), findsOneWidget);
     await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('plugin link prompt shows the plugin ID and the link data', (
+    t,
+  ) async {
+    await PluginStore().save([
+      Plugin(id: 'demo-id', name: 'Demo', code: 'return'),
+    ]);
+    await pumpApp(t);
+    await emit(t, 'cugui://plugin/run?id=demo-id&input=04%20A1%20B2');
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Run Demo?'), findsOneWidget);
+    expect(find.text('Plugin ID: demo-id'), findsOneWidget);
+    expect(find.text('04 A1 B2'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(PluginsPage), findsNothing);
   });
 }

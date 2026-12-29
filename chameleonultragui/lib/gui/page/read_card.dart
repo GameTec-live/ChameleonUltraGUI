@@ -98,8 +98,42 @@ class ReadCardPageState extends State<ReadCardPage> {
   bool isContinuousHFScan = false;
   bool isContinuousLFScan = false;
   bool scanInProgress = false;
+  bool lfScanBusy = false;
+  bool hfScanBusy = false;
   Timer? hfScanTimer;
   Timer? lfScanTimer;
+
+  // Device reads in flight on this page, reported through
+  // ChameleonGUIState.setDeviceTask so deep links do not start a plugin
+  // while a read or continuous scan is still talking to the device.
+  // A read that outlives the page stays reported until it returns.
+  int _activeReads = 0;
+  ChameleonGUIState? _appState;
+
+  void _syncReadInProgress() {
+    _appState?.setDeviceTask(
+        this, _activeReads > 0 || hfScanTimer != null || lfScanTimer != null);
+  }
+
+  Future<T> _trackRead<T>(Future<T> Function() read) async {
+    _activeReads++;
+    _syncReadInProgress();
+    try {
+      return await read();
+    } finally {
+      _activeReads--;
+      _syncReadInProgress();
+    }
+  }
+
+  Future<(HFCardInfo, MifareClassicInfo, MifareUltralightInfo)> _readHF() =>
+      _trackRead(() => readHFInfo(context, updateMifareClassicRecovery));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _appState = Provider.of<ChameleonGUIState>(context, listen: false);
+  }
 
   void updateMifareClassicRecovery() {
     setState(() {
@@ -113,36 +147,51 @@ class ReadCardPageState extends State<ReadCardPage> {
     });
   }
 
-  Future<void> readLFInfo() async {
+  Future<void> readLFInfo() => _trackRead(_readLFInfo);
+
+  Future<void> _readLFInfo() async {
+    if (lfScanBusy) return;
+    lfScanBusy = true;
+
     var appState = Provider.of<ChameleonGUIState>(context, listen: false);
 
-    setState(() {
-      lfInfo = LFCardInfo();
-    });
-
-    if (!await appState.communicator!.isReaderDeviceMode()) {
-      await appState.communicator!.setReaderDeviceMode(true);
-    }
-
-    LFCard? card = await appState.communicator!.readEM410X();
-    card ??= await appState.communicator!.readHIDProx();
-    card ??= await appState.communicator!.readViking();
-    card ??= await appState.communicator!.readPac();
-    card ??= await appState.communicator!.readIoProx();
-    card ??= await appState.communicator!.readJablotron();
-    card ??= await appState.communicator!.readPyramid();
-
-
-    if (card != null) {
+    try {
       setState(() {
-        lfInfo.card = card;
-        scanInProgress = false;
+        lfInfo = LFCardInfo();
       });
-    } else {
-      setState(() {
-        lfInfo.cardExist = false;
-        scanInProgress = false;
-      });
+
+      if (!await appState.communicator!.isReaderDeviceMode()) {
+        await appState.communicator!.setReaderDeviceMode(true);
+      }
+
+      LFCard? card = await appState.communicator!.readEM410X();
+      card ??= await appState.communicator!.readHIDProx();
+      card ??= await appState.communicator!.readViking();
+      card ??= await appState.communicator!.readPac();
+      card ??= await appState.communicator!.readIoProx();
+      card ??= await appState.communicator!.readJablotron();
+      card ??= await appState.communicator!.readPyramid();
+
+      if (card != null) {
+        setState(() {
+          lfInfo.card = card;
+          scanInProgress = false;
+        });
+      } else {
+        setState(() {
+          lfInfo.cardExist = false;
+          scanInProgress = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          lfInfo.cardExist = false;
+          scanInProgress = false;
+        });
+      }
+    } finally {
+      lfScanBusy = false;
     }
   }
 
@@ -158,40 +207,49 @@ class ReadCardPageState extends State<ReadCardPage> {
 
     DateTime startTime = DateTime.now();
 
+    Future<void> scanRound() async {
+      if (hfScanBusy) return;
+      hfScanBusy = true;
+      try {
+        var info = await _readHF();
+        setState(() {
+          hfInfo = info.$1;
+          mfcInfo = info.$2;
+          mfuInfo = info.$3;
+        });
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            hfInfo.cardExist = false;
+          });
+        }
+      } finally {
+        hfScanBusy = false;
+      }
+
+      if (hfInfo.cardExist && hfInfo.uid.isNotEmpty) {
+        stopContinuousHFScan();
+      }
+    }
+
     hfScanTimer = Timer.periodic(scanInterval, (timer) async {
       if (DateTime.now().difference(startTime) > maxDuration || !mounted) {
         stopContinuousHFScan();
         return;
       }
 
-      var info = await readHFInfo(context, updateMifareClassicRecovery);
-      setState(() {
-        hfInfo = info.$1;
-        mfcInfo = info.$2;
-        mfuInfo = info.$3;
-      });
-
-      if (hfInfo.cardExist && hfInfo.uid.isNotEmpty) {
-        stopContinuousHFScan();
-      }
+      await scanRound();
     });
+    _syncReadInProgress();
 
-    var info = await readHFInfo(context, updateMifareClassicRecovery);
-    setState(() {
-      hfInfo = info.$1;
-      mfcInfo = info.$2;
-      mfuInfo = info.$3;
-    });
-
-    if (hfInfo.cardExist && hfInfo.uid.isNotEmpty) {
-      stopContinuousHFScan();
-    }
+    await scanRound();
   }
 
   void stopContinuousHFScan() {
     if (hfScanTimer != null) {
       hfScanTimer?.cancel();
       hfScanTimer = null;
+      _syncReadInProgress();
 
       if (mounted) {
         setState(() {
@@ -225,6 +283,7 @@ class ReadCardPageState extends State<ReadCardPage> {
         stopContinuousLFScan();
       }
     });
+    _syncReadInProgress();
 
     await readLFInfo();
     if (lfInfo.cardExist && lfInfo.card != null) {
@@ -236,6 +295,7 @@ class ReadCardPageState extends State<ReadCardPage> {
     if (lfScanTimer != null) {
       lfScanTimer?.cancel();
       lfScanTimer = null;
+      _syncReadInProgress();
 
       if (mounted) {
         setState(() {
@@ -486,9 +546,7 @@ class ReadCardPageState extends State<ReadCardPage> {
                                               setState(() {
                                                 scanInProgress = true;
                                               });
-                                              var info = await readHFInfo(
-                                                  context,
-                                                  updateMifareClassicRecovery);
+                                              var info = await _readHF();
                                               setState(() {
                                                 hfInfo = info.$1;
                                                 mfcInfo = info.$2;
@@ -586,8 +644,7 @@ class ReadCardPageState extends State<ReadCardPage> {
                                     onPressed: () async {
                                       if (appState.connector!.device ==
                                           ChameleonDevice.ultra) {
-                                        var info = await readHFInfo(context,
-                                            updateMifareClassicRecovery);
+                                        var info = await _readHF();
                                         setState(() {
                                           hfInfo = info.$1;
                                           mfcInfo = info.$2;

@@ -413,6 +413,13 @@ function chameleon.device.send14ARaw(bytes, options) end
 ---@return boolean
 function chameleon.device.connected() end
 
+chameleon.launch = {}
+
+---Text passed by a `chameleonultra://plugin/run?id=...&input=...` link,
+---or nil when the plugin was started from the Plugins page. Untrusted.
+---@return string?
+function chameleon.launch.input() end
+
 ---@return DeviceEnums
 function chameleon.device.enums() end
 
@@ -593,46 +600,50 @@ function chameleon.device.setJablotronEmulatorID(uid) end
 ---@param uid Bytes
 function chameleon.device.setIdteckEmulatorID(uid) end
 
+---Whether the firmware can write T55xx tags without a password.
+---@return boolean
+function chameleon.device.isT55xxPasswordOptIn() end
+
 ---@param uid Bytes
 function chameleon.device.setPyramidEmulatorID(uid) end
 
 ---@param uid Bytes
----@param newKey Bytes
+---@param newKey Bytes?
 ---@param oldKeys Bytes[]
 function chameleon.device.writeEM410XtoT55XX(uid, newKey, oldKeys) end
 
 ---@param uid Bytes
----@param newKey Bytes
+---@param newKey Bytes?
 ---@param oldKeys Bytes[]
 function chameleon.device.writeHIDProxToT55XX(uid, newKey, oldKeys) end
 
 ---@param uid Bytes
----@param newKey Bytes
+---@param newKey Bytes?
 ---@param oldKeys Bytes[]
 function chameleon.device.writeVikingToT55XX(uid, newKey, oldKeys) end
 
 ---@param uid Bytes
----@param newKey Bytes
+---@param newKey Bytes?
 ---@param oldKeys Bytes[]
 function chameleon.device.writeJablotronToT55XX(uid, newKey, oldKeys) end
 
 ---@param uid Bytes
----@param newKey Bytes
+---@param newKey Bytes?
 ---@param oldKeys Bytes[]
 function chameleon.device.writePacToT55XX(uid, newKey, oldKeys) end
 
 ---@param uid Bytes
----@param newKey Bytes
+---@param newKey Bytes?
 ---@param oldKeys Bytes[]
 function chameleon.device.writeIoProxToT55XX(uid, newKey, oldKeys) end
 
 ---@param uid Bytes
----@param newKey Bytes
+---@param newKey Bytes?
 ---@param oldKeys Bytes[]
 function chameleon.device.writeIdteckToT55XX(uid, newKey, oldKeys) end
 
 ---@param uid Bytes
----@param newKey Bytes
+---@param newKey Bytes?
 ---@param oldKeys Bytes[]
 function chameleon.device.writePyramidToT55XX(uid, newKey, oldKeys) end
 

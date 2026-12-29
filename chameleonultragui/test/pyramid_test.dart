@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/general.dart';
+import 'package:chameleonultragui/helpers/t55xx/keys.dart';
 import 'package:chameleonultragui/helpers/t55xx/write/base.dart';
 import 'package:chameleonultragui/sharedprefsprovider.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -230,31 +231,39 @@ void main() {
       final raw = hexToBytes(standard26);
       final newKey = hexToBytes('11223344');
       final currentKey = hexToBytes('55667788');
-      final communicator = _FakeCommunicator({
-        ChameleonCommand.writePyramidToT5577: (tagOk, Uint8List(0)),
-      });
 
-      await communicator.writePyramidToT55XX(raw, newKey, [
-        currentKey,
-        Uint8List(4),
-      ]);
+      // The flags byte only follows on firmware that understands it.
+      for (final (setPassword, flags) in [
+        (null, <int>[]),
+        (false, [t55xxWriteFlagNoPassword]),
+        (true, [t55xxWriteFlagSetPassword]),
+      ]) {
+        final communicator = _FakeCommunicator({
+          ChameleonCommand.writePyramidToT5577: (tagOk, Uint8List(0)),
+        });
 
-      final (command, data) = communicator.sent.single;
+        await communicator.writePyramidToT55XX(raw, newKey, [
+          currentKey,
+          Uint8List(4),
+        ], setPassword: setPassword);
 
-      expect(command.value, 3037);
-      expect(
-        data,
-        Uint8List.fromList([
-          ...raw,
-          ...newKey,
-          ...newKey,
-          ...currentKey,
-          0,
-          0,
-          0,
-          0,
-        ]),
-      );
+        final (command, data) = communicator.sent.single;
+
+        expect(command.value, 3037);
+        expect(
+          data,
+          Uint8List.fromList([
+            ...raw,
+            ...newKey,
+            ...currentKey,
+            0,
+            0,
+            0,
+            0,
+            ...flags,
+          ]),
+        );
+      }
     });
 
     test('write: a refused write or no reply is an error', () async {

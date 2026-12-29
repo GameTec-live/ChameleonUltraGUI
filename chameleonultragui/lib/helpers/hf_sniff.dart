@@ -1,5 +1,20 @@
 import 'dart:typed_data';
 
+part 'hf_sniff_stateful_parser.dart';
+
+const _atqaBlockedFirstBytes = <int>{
+  0x93,
+  0x95,
+  0x97,
+  0x50,
+  0x60,
+  0x61,
+  0x30,
+  0xA0,
+  0xA2,
+  0xE0,
+};
+
 enum HfSniffDirection { readerToCard, cardToReader }
 
 class HfSniffFrame {
@@ -299,46 +314,11 @@ List<HfSniffFrame> parseProxmarkTrace(Uint8List trace) {
 List<HfSniffAnnotatedFrame> annotateHf14aSniffFrames(
     List<HfSniffFrame> frames) {
   final annotated = <HfSniffAnnotatedFrame>[];
-  bool expectNt = false;
-  bool expectNrAr = false;
-  String? lastAuthKeyType;
-  int? lastAuthBlock;
+  final parser = StatefulHfParser();
 
   for (final frame in frames) {
-    final data = frame.data;
-    String label;
-
-    if (frame.isReaderToCard &&
-        frame.bitLength == 32 &&
-        data.length == 4 &&
-        data.isNotEmpty &&
-        (data[0] == 0x60 || data[0] == 0x61)) {
-      lastAuthKeyType = data[0] == 0x60 ? 'A' : 'B';
-      lastAuthBlock = data[1];
-      expectNt = true;
-      expectNrAr = false;
-      label =
-          'MIFARE Classic AUTH Key$lastAuthKeyType block=0x${lastAuthBlock.toRadixString(16).padLeft(2, '0').toUpperCase()} ($lastAuthBlock)';
-    } else if (frame.isCardToReader &&
-        expectNt &&
-        frame.bitLength == 32 &&
-        data.length == 4) {
-      label = 'AUTH: NT (card nonce) = ${_hex(data, spaced: false)}';
-      expectNt = false;
-      expectNrAr = true;
-    } else if (frame.isReaderToCard &&
-        expectNrAr &&
-        frame.bitLength == 64 &&
-        data.length == 8) {
-      label =
-          'AUTH continuation: NR||AR (enc)  NR=${_hex(Uint8List.fromList(data.sublist(0, 4)), spaced: false)}  AR=${_hex(Uint8List.fromList(data.sublist(4, 8)), spaced: false)}';
-      expectNrAr = false;
-    } else {
-      expectNt = false;
-      expectNrAr = false;
-      label = _decodeHf14aFrame(frame);
-    }
-
+    parser.feedFrame(frame);
+    final label = parser.annotateFrame(frame);
     annotated.add(HfSniffAnnotatedFrame(frame: frame, label: label));
   }
 
@@ -398,7 +378,8 @@ HfSniffSummary summarizeHf14aSniff(List<HfSniffFrame> frames) {
       }
     }
 
-    if ((b0 == 0x60 || b0 == 0x61) && data.length > 1) {
+    // Command and block, with or without CRC. GET_VERSION is 0x60 as well, but 1 or 3 bytes.
+    if ((b0 == 0x60 || b0 == 0x61) && (data.length == 2 || data.length == 4)) {
       authSeen = true;
       final keyType = b0 == 0x60 ? 'KeyA' : 'KeyB';
       final block = data[1];
@@ -630,26 +611,14 @@ String _decodeHf14aFrame(HfSniffFrame frame) {
   final b0 = data[0];
   final bitLength = frame.bitLength;
 
-  if (bitLength == 16 && data.length == 2) {
-    const blocked = <int>{
-      0x93,
-      0x95,
-      0x97,
-      0x50,
-      0x60,
-      0x61,
-      0x30,
-      0xA0,
-      0xA2,
-      0xE0
-    };
-    if (!blocked.contains(data[0])) {
+  if (frame.isCardToReader && bitLength == 16 && data.length == 2) {
+    if (!_atqaBlockedFirstBytes.contains(data[0])) {
       final atqa = data[0] | (data[1] << 8);
       return 'ATQA (Answer To Request, Type A) = 0x${atqa.toRadixString(16).padLeft(4, '0').toUpperCase()}';
     }
   }
 
-  if (bitLength == 8 && data.length == 1) {
+  if (frame.isCardToReader && bitLength == 8 && data.length == 1) {
     final sakType = _sakType(data[0]);
     if (sakType != null) {
       return 'SAK (Select Acknowledge) = 0x${data[0].toRadixString(16).padLeft(2, '0').toUpperCase()}  [$sakType]';
@@ -657,7 +626,15 @@ String _decodeHf14aFrame(HfSniffFrame frame) {
     return 'SAK (Select Acknowledge) = 0x${data[0].toRadixString(16).padLeft(2, '0').toUpperCase()}';
   }
 
-  if (bitLength == 40 && data.length == 5) {
+  if (frame.isCardToReader &&
+      bitLength == 24 &&
+      data.length == 3 &&
+      _sakType(data[0]) != null) {
+    final sakType = _sakType(data[0]);
+    return 'SAK (Select Acknowledge) = 0x${data[0].toRadixString(16).padLeft(2, '0').toUpperCase()}  [$sakType]  (+CRC)';
+  }
+
+  if (frame.isCardToReader && bitLength == 40 && data.length == 5) {
     final calc = data[0] ^ data[1] ^ data[2] ^ data[3];
     final uid = _hex(Uint8List.fromList(data.sublist(0, 4)), spaced: false);
     if (calc == data[4]) {
@@ -666,14 +643,18 @@ String _decodeHf14aFrame(HfSniffFrame frame) {
     return 'ANTICOLL-like: UID=$uid  BCC=0x${data[4].toRadixString(16).padLeft(2, '0').toUpperCase()}';
   }
 
-  if (frame.rawBitLength == 7) {
+  if (frame.isReaderToCard &&
+      data.length == 1 &&
+      (frame.rawBitLength == 7 || bitLength == 8)) {
     if (b0 == 0x26) {
       return 'REQA';
     }
     if (b0 == 0x52) {
       return 'WUPA';
     }
-    return 'short(0x${b0.toRadixString(16).padLeft(2, '0')})';
+    if (frame.rawBitLength == 7) {
+      return 'short(0x${b0.toRadixString(16).padLeft(2, '0')})';
+    }
   }
 
   if (b0 == 0x93 || b0 == 0x95 || b0 == 0x97) {
@@ -688,6 +669,11 @@ String _decodeHf14aFrame(HfSniffFrame frame) {
     return 'ANTICOLL $level  NVB=$nvb';
   }
 
+  if (data.length == 4 && b0 == 0x50 && data[1] == 0x00) {
+    final crc =
+        '${data[2].toRadixString(16).padLeft(2, '0').toUpperCase()}${data[3].toRadixString(16).padLeft(2, '0').toUpperCase()}';
+    return 'HALT (50 00 + CRC=$crc)';
+  }
   if (b0 == 0x50) {
     return 'HALT';
   }
@@ -850,6 +836,9 @@ String? _knownBerTag(int tag) {
 }
 
 String? _sakType(int sak) {
+  if ((sak & 0x04) != 0) {
+    return 'UID not complete, cascade to next level';
+  }
   return switch (sak) {
     0x00 => 'MIFARE Ultralight Classic/C/EV1/Nano | NTAG 2xx',
     0x08 => 'MIFARE Classic 1K | Plus SE 1K | Plug S 2K | Plus X 2K',
