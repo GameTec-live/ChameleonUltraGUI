@@ -47,7 +47,7 @@ const standardOther = '0001010101010101010108010280e501';
 // Not a real card: 16 bytes that lack the standard preamble.
 const otherLayout = '0002030405060708090A0B0C0D0E0F10';
 
-const ok = 0x00; // STATUS_SUCCESS
+const ok = 0x68; // STATUS_SUCCESS
 const tagOk = 0x40; // STATUS_LF_TAG_OK
 const invalidCommand = 0x67; // STATUS_INVALID_CMD, firmware without the command
 

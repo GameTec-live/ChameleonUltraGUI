@@ -715,7 +715,7 @@ class ChameleonCommunicator {
 
     final response =
         await sendCmd(ChameleonCommand.setPyramidEmulatorID, data: uid);
-    if (response == null || response.status != 0x00) {
+    if (response == null || response.status != 0x68) {
       throw StateError('Setting the Pyramid frame failed (status: '
           '${response == null ? "no response" : "0x${response.status.toRadixString(16)}"})');
     }
@@ -1251,7 +1251,7 @@ class ChameleonCommunicator {
 
   Future<PyramidCard> getPyramidEmulatorID() async {
     final response = await sendCmd(ChameleonCommand.getPyramidEmulatorID);
-    if (response == null || response.status != 0x00) {
+    if (response == null || response.status != 0x68) {
       throw StateError('Reading the Pyramid frame failed (status: '
           '${response == null ? "no response" : "0x${response.status.toRadixString(16)}"})');
     }
