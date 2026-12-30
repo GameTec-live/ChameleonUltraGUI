@@ -671,6 +671,18 @@ class ChameleonCommunicator {
     return JablotronCard.fromBytes(resp.data);
   }
 
+  /// Reads an FDX-B animal tag. Null when there is no tag, and on a firmware
+  /// or a device without the command.
+  Future<FdxbCard?> readFdxb() async {
+    var resp = await sendCmd(ChameleonCommand.scanFdxbTag);
+
+    if (resp!.data.length != FdxbCard.frameSize) {
+      return null;
+    }
+
+    return FdxbCard.fromBytes(resp.data);
+  }
+
   Future<void> setEM410XEmulatorID(Uint8List uid) async {
     await sendCmd(ChameleonCommand.setEM410XemulatorID, data: uid);
   }
@@ -741,6 +753,15 @@ class ChameleonCommunicator {
     final keys =
         buildT55xxKeyTail(newKey, oldKeys, setPassword: setPassword);
     await sendCmd(ChameleonCommand.writeJablotronToT5577,
+        data: Uint8List.fromList([...uid, ...keys]));
+  }
+
+  Future<void> writeFdxbToT55XX(
+      Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys,
+      {bool? setPassword}) async {
+    final keys =
+        buildT55xxKeyTail(newKey, oldKeys, setPassword: setPassword);
+    await sendCmd(ChameleonCommand.writeFdxbToT5577,
         data: Uint8List.fromList([...uid, ...keys]));
   }
 

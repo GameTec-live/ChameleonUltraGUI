@@ -352,7 +352,11 @@ class SlotManagerPageState extends State<SlotManagerPage> {
 
   Future<String?> cardSelectDialog(BuildContext context) {
     var appState = context.read<ChameleonGUIState>();
-    var tags = appState.sharedPreferencesProvider.getCards();
+    // Only cards of a type the firmware can emulate go into a slot
+    var tags = appState.sharedPreferencesProvider
+        .getCards()
+        .where((card) => isEmulatable(card.tag))
+        .toList();
 
     // Don't allow user to upload more tags while already uploading dump
     if (progress != -1) {

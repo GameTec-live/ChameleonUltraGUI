@@ -3,7 +3,7 @@
 -- Mirrors lib/plugins/{api,device_api,saved_data_api,settings_api,recovery_api,runtime}.dart.
 -- Arrays are 1-based; device slots and blocks remain 0-based.
 ---@alias Bytes integer[]
----@alias TagType "unknown"|"em410X"|"em410X16"|"em410X32"|"em410X64"|"em410XElectra"|"pac"|"viking"|"jablotron"|"hidProx"|"ioProx"|"idteck"|"mifareMini"|"mifare1K"|"mifare2K"|"mifare4K"|"ntag210"|"ntag212"|"ntag213"|"ntag215"|"ntag216"|"ultralight"|"ultralightC"|"ultralight11"|"ultralight21"|"hf14a4"
+---@alias TagType "unknown"|"em410X"|"em410X16"|"em410X32"|"em410X64"|"em410XElectra"|"fdxb"|"pac"|"viking"|"jablotron"|"hidProx"|"ioProx"|"idteck"|"mifareMini"|"mifare1K"|"mifare2K"|"mifare4K"|"ntag210"|"ntag212"|"ntag213"|"ntag215"|"ntag216"|"ultralight"|"ultralightC"|"ultralight11"|"ultralight21"|"hf14a4"
 ---@alias TagFrequency "unknown"|"lf"|"hf"
 ---@alias AnimationSetting "full"|"minimal"|"none"|"symmetric"
 ---@alias MifareWriteMode "normal"|"denied"|"deceive"|"shadow"
@@ -639,6 +639,11 @@ function chameleon.device.writeIoProxToT55XX(uid, newKey, oldKeys) end
 ---@param oldKeys Bytes[]
 function chameleon.device.writeIdteckToT55XX(uid, newKey, oldKeys) end
 
+---@param uid Bytes
+---@param newKey Bytes?
+---@param oldKeys Bytes[]
+function chameleon.device.writeFdxbToT55XX(uid, newKey, oldKeys) end
+
 ---@param index integer
 ---@param name string
 ---@param frequency TagFrequency
@@ -945,6 +950,9 @@ function chameleon.device.readIoProx() end
 
 ---@return LFCard?
 function chameleon.device.readJablotron() end
+
+---@return LFCard?
+function chameleon.device.readFdxb() end
 
 ---@param timeoutMs? integer
 ---@return Bytes

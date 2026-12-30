@@ -1,3 +1,4 @@
+import 'package:chameleonultragui/gui/component/fdxb_fields.dart';
 import 'package:chameleonultragui/gui/component/ioprox_fields.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
@@ -48,11 +49,17 @@ class CardEditMenuState extends State<CardEditMenu> {
   final ioProxCardNumberController = TextEditingController();
   IoProxCard? originalIoProxCard;
 
+  final fdxbCountryCodeController = TextEditingController();
+  final fdxbNationalCodeController = TextEditingController();
+  FdxbCard? originalFdxbCard;
+
   @override
   void dispose() {
     ioProxVersionController.dispose();
     ioProxFacilityCodeController.dispose();
     ioProxCardNumberController.dispose();
+    fdxbCountryCodeController.dispose();
+    fdxbNationalCodeController.dispose();
     super.dispose();
   }
 
@@ -110,6 +117,14 @@ class CardEditMenuState extends State<CardEditMenu> {
       ioProxVersionController.text = card.version.toString();
       ioProxFacilityCodeController.text = card.facilityCode.toString();
       ioProxCardNumberController.text = card.cardNumber.toString();
+    }
+
+    if (selectedType == TagType.fdxb &&
+        hexToBytes(widget.tagSave.uid).length == FdxbCard.frameSize) {
+      final card = FdxbCard.fromUID(widget.tagSave.uid);
+      originalFdxbCard = card;
+      fdxbCountryCodeController.text = card.countryCode.toString();
+      fdxbNationalCodeController.text = card.nationalCode.toString();
     }
 
     nameController.text = widget.tagSave.name;
@@ -332,7 +347,8 @@ class CardEditMenuState extends State<CardEditMenu> {
               Visibility(
                 visible: selectedType != TagType.unknown,
                 child: Column(children: [
-                  if (selectedType != TagType.ioProx)
+                  if (selectedType != TagType.ioProx &&
+                      selectedType != TagType.fdxb)
                     TextFormField(
                       controller: uidController,
                       onChanged: (_) => refreshVanitySak(),
@@ -457,6 +473,11 @@ class CardEditMenuState extends State<CardEditMenu> {
                       facilityCodeController: ioProxFacilityCodeController,
                       cardNumberController: ioProxCardNumberController,
                     ),
+                  if (selectedType == TagType.fdxb)
+                    FdxbFields(
+                      countryCodeController: fdxbCountryCodeController,
+                      nationalCodeController: fdxbNationalCodeController,
+                    ),
                   if (selectedType == TagType.hidProx)
                     Column(children: [
                       const SizedBox(height: 20),
@@ -571,6 +592,25 @@ class CardEditMenuState extends State<CardEditMenu> {
                       original.cardNumber == card.cardNumber
                   ? widget.tagSave.uid
                   : card.toString();
+            } else if (selectedType == TagType.fdxb) {
+              final countryCode = int.parse(fdxbCountryCodeController.text);
+              final nationalCode = int.parse(fdxbNationalCodeController.text);
+              final original = originalFdxbCard;
+              if (original == null) {
+                finalUid = FdxbCard.fromFields(
+                        countryCode: countryCode, nationalCode: nationalCode)
+                    .toString();
+              } else if (original.countryCode == countryCode &&
+                  original.nationalCode == nationalCode) {
+                // Keep the scanned frame as it is when only the name or colour changes
+                finalUid = widget.tagSave.uid;
+              } else {
+                // The other fields of the scanned frame stay as they were
+                finalUid = original
+                    .withCodes(
+                        countryCode: countryCode, nationalCode: nationalCode)
+                    .toString();
+              }
             } else if (selectedType == TagType.hidProx) {
               try {
                 int hidType = int.parse(hidTypeController.text);

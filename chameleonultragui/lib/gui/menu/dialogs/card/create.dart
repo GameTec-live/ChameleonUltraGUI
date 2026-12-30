@@ -1,3 +1,4 @@
+import 'package:chameleonultragui/gui/component/fdxb_fields.dart';
 import 'package:chameleonultragui/gui/component/ioprox_fields.dart';
 import 'package:chameleonultragui/gui/component/mifare/vanity_sak_checkbox.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
@@ -45,11 +46,16 @@ class CardCreateMenuState extends State<CardCreateMenu> {
   final ioProxFacilityCodeController = TextEditingController();
   final ioProxCardNumberController = TextEditingController();
 
+  final fdxbCountryCodeController = TextEditingController();
+  final fdxbNationalCodeController = TextEditingController();
+
   @override
   void dispose() {
     ioProxVersionController.dispose();
     ioProxFacilityCodeController.dispose();
     ioProxCardNumberController.dispose();
+    fdxbCountryCodeController.dispose();
+    fdxbNationalCodeController.dispose();
     super.dispose();
   }
 
@@ -232,7 +238,8 @@ class CardCreateMenuState extends State<CardCreateMenu> {
               Visibility(
                 visible: selectedType != TagType.unknown,
                 child: Column(children: [
-                  if (selectedType != TagType.ioProx)
+                  if (selectedType != TagType.ioProx &&
+                      selectedType != TagType.fdxb)
                     TextFormField(
                       controller: uidController,
                       onChanged: (_) => refreshVanitySak(),
@@ -330,6 +337,11 @@ class CardCreateMenuState extends State<CardCreateMenu> {
                       facilityCodeController: ioProxFacilityCodeController,
                       cardNumberController: ioProxCardNumberController,
                     ),
+                  if (selectedType == TagType.fdxb)
+                    FdxbFields(
+                      countryCodeController: fdxbCountryCodeController,
+                      nationalCodeController: fdxbNationalCodeController,
+                    ),
                   if (selectedType == TagType.hidProx)
                     Column(children: [
                       const SizedBox(height: 20),
@@ -418,6 +430,11 @@ class CardCreateMenuState extends State<CardCreateMenu> {
                 version: int.parse(ioProxVersionController.text),
                 facilityCode: int.parse(ioProxFacilityCodeController.text),
                 cardNumber: int.parse(ioProxCardNumberController.text),
+              ).toString();
+            } else if (selectedType == TagType.fdxb) {
+              finalUid = FdxbCard.fromFields(
+                countryCode: int.parse(fdxbCountryCodeController.text),
+                nationalCode: int.parse(fdxbNationalCodeController.text),
               ).toString();
             } else if (selectedType == TagType.hidProx) {
               int hidType = int.parse(hidTypeController.text);
