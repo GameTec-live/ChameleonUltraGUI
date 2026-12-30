@@ -1,0 +1,26 @@
+name: Test plugins
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - docs/plugins/**
+      - chameleonultragui/lib/plugins/**
+      - .github/workflows/test-plugins.yml
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  test-plugins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test docs/plugins/build-plugin.test.js
