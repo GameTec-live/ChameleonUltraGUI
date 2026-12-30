@@ -17,6 +17,7 @@ const _getters = {
   ChameleonCommand.getHIDProxEmulatorID: TagType.hidProx,
   ChameleonCommand.getVikingEmulatorID: TagType.viking,
   ChameleonCommand.getJablotronEmulatorID: TagType.jablotron,
+  ChameleonCommand.getIndalaEmulatorID: TagType.indala,
 };
 
 const _setters = {
@@ -24,6 +25,7 @@ const _setters = {
   ChameleonCommand.setHIDProxEmulatorID: TagType.hidProx,
   ChameleonCommand.setVikingEmulatorID: TagType.viking,
   ChameleonCommand.setJablotronEmulatorID: TagType.jablotron,
+  ChameleonCommand.setIndalaEmulatorID: TagType.indala,
 };
 
 const _defaults = {
@@ -31,6 +33,7 @@ const _defaults = {
   TagType.hidProx: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   TagType.viking: [0xDE, 0xAD, 0xBE, 0xEF],
   TagType.jablotron: [0, 0, 0, 0, 0],
+  TagType.indala: [0xA0, 0, 0, 0, 0x8F, 0x49, 0xD2, 0xA2],
 };
 
 /// Behaves like the firmware's LF slot: an ID can only be read back for the
@@ -209,5 +212,24 @@ void main() {
     await _save(tester);
 
     expect(device.ids[TagType.jablotron], [0, 0x12, 0x34, 0x56, 0x78]);
+  });
+
+  testWidgets('an Indala slot can be edited by facility code and card number', (
+    tester,
+  ) async {
+    final device = _LfSlotDevice(TagType.indala, {
+      TagType.indala: [0xA0, 0, 0, 0, 0x8F, 0x49, 0xD2, 0xA2],
+    });
+    await _openSlotEdit(tester, device, TagType.indala);
+    expect(find.text('123'), findsOneWidget);
+    expect(find.text('1337'), findsOneWidget);
+
+    await _enter(tester, 'Facility Code', '131');
+    await _enter(tester, 'Card number', '7124');
+    await _save(tester);
+
+    expect(device.ids[TagType.indala], [
+      0xA0, 0, 0, 0, 0xD1, 0x82, 0x1A, 0x72, //
+    ]);
   });
 }

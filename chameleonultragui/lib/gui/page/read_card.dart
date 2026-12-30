@@ -170,6 +170,8 @@ class ReadCardPageState extends State<ReadCardPage> {
       card ??= await appState.communicator!.readPac();
       card ??= await appState.communicator!.readIoProx();
       card ??= await appState.communicator!.readJablotron();
+      // Keep last, it's the slowest scan when there is no tag
+      card ??= await appState.communicator!.readIndala();
 
       if (card != null) {
         setState(() {

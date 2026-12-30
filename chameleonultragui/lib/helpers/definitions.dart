@@ -119,6 +119,8 @@ enum ChameleonCommand {
   writeT55XX(3016),
   scanEM4X05Tag(3030),
   getT55xxWriteFeatures(3028),
+  scanIndalaTag(3026),
+  writeIndalaToT5577(3027),
   scanJablotronTag(3019),
   writeJablotronToT5577(3020),
   lfSniff(3031),
@@ -191,7 +193,10 @@ enum ChameleonCommand {
   getJablotronEmulatorID(5011),
 
   setIdteckEmulatorID(5012),
-  getIdteckEmulatorID(5013);
+  getIdteckEmulatorID(5013),
+
+  setIndalaEmulatorID(5016),
+  getIndalaEmulatorID(5017);
 
   const ChameleonCommand(this.value);
   final int value;
@@ -209,6 +214,7 @@ enum TagType {
   jablotron(180),
   hidProx(200),
   ioProx(201),
+  indala(300),
   idteck(310),
   mifareMini(1000),
   mifare1K(1001),
@@ -755,6 +761,81 @@ class IdteckCard extends LFCard {
 
   IdteckCard({
     super.type = TagType.idteck,
+    required super.uid,
+  });
+}
+
+/// A 64-bit Indala frame, kept raw so that copies match the original card.
+class IndalaCard extends LFCard {
+  // Frame bits that hold the 26-bit format's fields, most significant first.
+  static const _facilityCodeBits = [57, 49, 44, 47, 48, 53, 39, 58];
+  static const _cardNumberBits = [
+    42, 45, 43, 40, 52, 36, 35, 51, 46, 33, 37, 54, 56, 59, 50, 41, //
+  ];
+
+  /// Whether the frame starts like a 26-bit card: of bits 0-32, only 0, 2 and
+  /// 32 are set. Parity and checksum are not checked, as in Proxmark.
+  bool get is26Bit =>
+      uid.length == 8 &&
+      uid[0] == 0xA0 &&
+      uid[1] == 0 &&
+      uid[2] == 0 &&
+      uid[3] == 0 &&
+      uid[4] & 0x80 != 0;
+
+  // Only meaningful when [is26Bit] is true.
+  int get facilityCode => _field(_facilityCodeBits);
+  int get cardNumber => _field(_cardNumberBits);
+
+  int _field(List<int> positions) => positions.fold(
+      0, (value, i) => value << 1 | (uid[i ~/ 8] >> (7 - i % 8)) & 1);
+
+  /// Builds a 26-bit frame.
+  factory IndalaCard.fromFields({
+    required int facilityCode,
+    required int cardNumber,
+  }) {
+    RangeError.checkValueInInterval(facilityCode, 0, 255, 'facilityCode');
+    RangeError.checkValueInInterval(cardNumber, 0, 65535, 'cardNumber');
+    final data = Uint8List.fromList([0xA0, 0, 0, 0, 0x80, 0, 0, 0]);
+    void setBit(int position, int value) =>
+        data[position ~/ 8] |= (value & 1) << (7 - position % 8);
+
+    for (var i = 0; i < 8; i++) {
+      setBit(_facilityCodeBits[i], facilityCode >> (7 - i));
+    }
+    for (var i = 0; i < 16; i++) {
+      setBit(_cardNumberBits[i], cardNumber >> (15 - i));
+    }
+
+    // 26-bit Wiegand parity: even over the first 12 bits, odd over the last.
+    setBit(34, evenParity32(facilityCode << 4 | cardNumber >> 12));
+    setBit(38, evenParity32(cardNumber & 0x0FFF) ^ 1);
+
+    // The checksum has no public specification. Like Proxmark, this rule is
+    // fitted to the genuine cards on record (RfidResearchGroup/proxmark3#3754).
+    final odd =
+        evenParity32(cardNumber & 0x5365) ^ evenParity32(facilityCode & 0xEE);
+    setBit(62, odd);
+    setBit(63, odd ^ 1);
+    return IndalaCard(uid: data);
+  }
+
+  @override
+  String toViewableString() => is26Bit
+      ? '$cardNumber (26-bit, FC: $facilityCode, ${toString()})'
+      : toString();
+
+  factory IndalaCard.fromBytes(Uint8List bytes) {
+    return IndalaCard(uid: bytes);
+  }
+
+  factory IndalaCard.fromUID(String uid) {
+    return IndalaCard.fromBytes(hexToBytes(uid));
+  }
+
+  IndalaCard({
+    super.type = TagType.indala,
     required super.uid,
   });
 }

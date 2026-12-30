@@ -70,7 +70,8 @@ abstract class AbstractWriteHelper {
         type == TagType.jablotron ||
         type == TagType.pac ||
         type == TagType.ioProx ||
-        type == TagType.idteck) {
+        type == TagType.idteck ||
+        type == TagType.indala) {
       return BaseT55XXCardHelper(appState.communicator!);
     }
 

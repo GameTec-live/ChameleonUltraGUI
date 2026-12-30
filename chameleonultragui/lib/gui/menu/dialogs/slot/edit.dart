@@ -1,3 +1,4 @@
+import 'package:chameleonultragui/gui/component/indala_fields.dart';
 import 'package:chameleonultragui/gui/component/error_page.dart';
 import 'package:chameleonultragui/gui/component/toggle_buttons.dart';
 import 'package:chameleonultragui/gui/menu/pages/mfkey32.dart';
@@ -128,6 +129,12 @@ class SlotEditMenuState extends State<SlotEditMenu> {
             await appState.communicator!.getIdteckEmulatorID();
         uidController.text = bytesToHexSpace(idteckCard.uid);
       } catch (_) {}
+    } else if (selectedType! == TagType.indala) {
+      try {
+        IndalaCard indalaCard =
+            await appState.communicator!.getIndalaEmulatorID();
+        uidController.text = bytesToHexSpace(indalaCard.uid);
+      } catch (_) {}
     } else if (isMifareClassic(selectedType!) ||
         isMifareUltralight(selectedType!) ||
         selectedType! == TagType.hf14a4) {
@@ -246,6 +253,9 @@ class SlotEditMenuState extends State<SlotEditMenu> {
     } else if (selectedType! == TagType.idteck) {
       await appState.communicator!.setIdteckEmulatorID(
           hexToBytes(uidController.text.replaceAll(' ', '')));
+    } else if (selectedType! == TagType.indala) {
+      await appState.communicator!.setIndalaEmulatorID(
+          hexToBytes(uidController.text.replaceAll(' ', '')));
     } else if (isMifareClassic(selectedType!) ||
         isMifareUltralight(selectedType!) ||
         selectedType! == TagType.hf14a4) {
@@ -351,6 +361,8 @@ class SlotEditMenuState extends State<SlotEditMenu> {
                                     localizations,
                                     selectedType ?? widget.slotType),
                               ),
+                              if (selectedType == TagType.indala)
+                                IndalaFields(uidController: uidController),
                               Visibility(
                                   visible: chameleonTagToFrequency(
                                           selectedType ?? widget.slotType) !=

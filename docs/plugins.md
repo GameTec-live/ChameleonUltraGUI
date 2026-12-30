@@ -191,7 +191,7 @@ not every card has 256 blocks. Use dictionary keys with, for example,
 `checkResponseCrc=true`.
 
 LF readers `device.readEM410X()`, `readHIDProx()`, `readViking()`, `readPac()`,
-`readIoProx()`, `readJablotron()` return `{uid = bytes, type = enumName}` or nil.
+`readIoProx()`, `readJablotron()`, `readIndala()` return `{uid = bytes, type = enumName}` or nil.
 LF emulator setters and T55xx writes are also available below. Firmware-specific
 operations outside the typed surface remain accessible through `device.raw`.
 
@@ -355,6 +355,7 @@ do not implicitly change the reader mode; set it explicitly when needed.
 | `device.setIoProxEmulatorID(Uint8List uid)` | `void` |
 | `device.setJablotronEmulatorID(Uint8List uid)` | `void` |
 | `device.setIdteckEmulatorID(Uint8List uid)` | `void` |
+| `device.setIndalaEmulatorID(Uint8List uid)` | `void` |
 | `device.isT55xxPasswordOptIn()` | `bool` |
 | `device.writeEM410XtoT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `device.writeHIDProxToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
@@ -363,6 +364,7 @@ do not implicitly change the reader mode; set it explicitly when needed.
 | `device.writePacToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `device.writeIoProxToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `device.writeIdteckToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
+| `device.writeIndalaToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `slots.setSlotTagName(int index, String name, TagFrequency frequency)` | `void` |
 | `slots.getSlotTagName(int index, TagFrequency frequency)` | `String` |
 | `slots.deleteSlotInfo(int index, TagFrequency frequency)` | `void` |
