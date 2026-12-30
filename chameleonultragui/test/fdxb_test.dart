@@ -220,6 +220,25 @@ void main() {
     expect(await writer.writeData(card, (_) {}), isFalse);
   });
 
+  test('a frame of another length is not sent to the T55xx write', () async {
+    final communicator = _FdxbCommunicator();
+    final key = hexToBytes('51243648');
+    for (final length in [0, 5, 12, 14]) {
+      await expectLater(
+          communicator.writeFdxbToT55XX(Uint8List(length), key, [key]),
+          throwsArgumentError);
+    }
+    // A saved card with such a UID, with enough keys behind it to make up a
+    // request of a length the firmware accepts
+    final writer = BaseT55XXCardHelper(communicator);
+    writer.currentKey = '11223344';
+    writer.newKey = '55667788';
+    final card = CardSave(uid: '01 02 03 04 05', name: 'x', tag: TagType.fdxb);
+    await expectLater(writer.writeData(card, (_) {}), throwsArgumentError);
+    expect(communicator.requests.where((request) => request.$1.value == 3025),
+        isEmpty);
+  });
+
   testWidgets('FDX-B gets the T55xx writer', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await SharedPreferencesProvider().load();

@@ -759,6 +759,12 @@ class ChameleonCommunicator {
   Future<void> writeFdxbToT55XX(
       Uint8List uid, Uint8List newKey, List<Uint8List> oldKeys,
       {bool? setPassword}) async {
+    // The firmware takes the keys from a fixed place after the frame, so a
+    // frame of another length would have it read them from the wrong bytes.
+    if (uid.length != FdxbCard.frameSize) {
+      throw ArgumentError.value(uid.length, 'uid',
+          'An FDX-B frame is ${FdxbCard.frameSize} bytes');
+    }
     final keys =
         buildT55xxKeyTail(newKey, oldKeys, setPassword: setPassword);
     await sendCmd(ChameleonCommand.writeFdxbToT5577,
