@@ -129,10 +129,74 @@ class ReadCardPageState extends State<ReadCardPage> {
   Future<(HFCardInfo, MifareClassicInfo, MifareUltralightInfo)> _readHF() =>
       _trackRead(() => readHFInfo(context, updateMifareClassicRecovery));
 
+  /// Single HF read, started by the Read button or a read link.
+  Future<void> readHFCard() async {
+    setState(() {
+      scanInProgress = true;
+    });
+    try {
+      var info = await _readHF();
+      if (mounted) {
+        setState(() {
+          hfInfo = info.$1;
+          mfcInfo = info.$2;
+          mfuInfo = info.$3;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          scanInProgress = false;
+        });
+      }
+    }
+  }
+
+  /// Single LF read, started by the Read button or a read link.
+  Future<void> readLFCard() async {
+    setState(() {
+      scanInProgress = true;
+    });
+    await readLFInfo();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Cold start or page switch: the link was handled before this page
+    // existed, so its request is already waiting.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takeLinkRead());
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _appState = Provider.of<ChameleonGUIState>(context, listen: false);
+    if (_appState == null) {
+      _appState = Provider.of<ChameleonGUIState>(context, listen: false);
+      // The page is already open when the link arrives.
+      _appState!.pendingLinkRead.addListener(_takeLinkRead);
+    }
+  }
+
+  /// Starts the read a deep link asked for, the way the buttons do.
+  void _takeLinkRead() {
+    final pending = _appState?.pendingLinkRead;
+    final request = pending?.value;
+    if (!mounted || pending == null || request == null) return;
+    pending.value = null;
+    if (scanInProgress ||
+        isContinuousHFScan ||
+        isContinuousLFScan ||
+        _appState!.deviceTaskActive) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(AppLocalizations.of(context)!.plugin_link_busy)));
+      return;
+    }
+    if (request.lowFrequency) {
+      request.continuous ? startContinuousLFScan() : readLFCard();
+    } else {
+      request.continuous ? startContinuousHFScan() : readHFCard();
+    }
   }
 
   void updateMifareClassicRecovery() {
@@ -306,6 +370,7 @@ class ReadCardPageState extends State<ReadCardPage> {
 
   @override
   void dispose() {
+    _appState?.pendingLinkRead.removeListener(_takeLinkRead);
     stopContinuousHFScan();
     stopContinuousLFScan();
     super.dispose();
@@ -542,16 +607,7 @@ class ReadCardPageState extends State<ReadCardPage> {
                                         : () async {
                                             if (appState.connector!.device ==
                                                 ChameleonDevice.ultra) {
-                                              setState(() {
-                                                scanInProgress = true;
-                                              });
-                                              var info = await _readHF();
-                                              setState(() {
-                                                hfInfo = info.$1;
-                                                mfcInfo = info.$2;
-                                                mfuInfo = info.$3;
-                                                scanInProgress = false;
-                                              });
+                                              await readHFCard();
                                             } else if (appState
                                                     .connector!.device ==
                                                 ChameleonDevice.lite) {
@@ -643,12 +699,7 @@ class ReadCardPageState extends State<ReadCardPage> {
                                     onPressed: () async {
                                       if (appState.connector!.device ==
                                           ChameleonDevice.ultra) {
-                                        var info = await _readHF();
-                                        setState(() {
-                                          hfInfo = info.$1;
-                                          mfcInfo = info.$2;
-                                          mfuInfo = info.$3;
-                                        });
+                                        await readHFCard();
                                       } else if (appState.connector!.device ==
                                           ChameleonDevice.lite) {
                                         showDialog<String>(
@@ -823,10 +874,7 @@ class ReadCardPageState extends State<ReadCardPage> {
                                         : () async {
                                             if (appState.connector!.device ==
                                                 ChameleonDevice.ultra) {
-                                              setState(() {
-                                                scanInProgress = true;
-                                              });
-                                              await readLFInfo();
+                                              await readLFCard();
                                             } else if (appState
                                                     .connector!.device ==
                                                 ChameleonDevice.lite) {
@@ -918,7 +966,7 @@ class ReadCardPageState extends State<ReadCardPage> {
                                     onPressed: () async {
                                       if (appState.connector!.device ==
                                           ChameleonDevice.ultra) {
-                                        await readLFInfo();
+                                        await readLFCard();
                                       } else if (appState.connector!.device ==
                                           ChameleonDevice.lite) {
                                         showDialog<String>(
