@@ -303,7 +303,8 @@ class SlotEditMenuState extends State<SlotEditMenu> {
               DropdownButton<TagType>(
                 value: selectedType,
                 items: [
-                  ...getTagTypesByFrequency(widget.frequency),
+                  ...getTagTypesByFrequency(widget.frequency)
+                      .where(isEmulatable),
                   TagType.unknown
                 ].map<DropdownMenuItem<TagType>>((TagType type) {
                   return DropdownMenuItem<TagType>(

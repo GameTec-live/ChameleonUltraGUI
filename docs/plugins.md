@@ -191,7 +191,8 @@ not every card has 256 blocks. Use dictionary keys with, for example,
 `checkResponseCrc=true`.
 
 LF readers `device.readEM410X()`, `readHIDProx()`, `readViking()`, `readPac()`,
-`readIoProx()`, `readJablotron()` return `{uid = bytes, type = enumName}` or nil.
+`readIoProx()`, `readJablotron()`, `readFdxb()` return
+`{uid = bytes, type = enumName}` or nil.
 LF emulator setters and T55xx writes are also available below. Firmware-specific
 operations outside the typed surface remain accessible through `device.raw`.
 
@@ -363,6 +364,7 @@ do not implicitly change the reader mode; set it explicitly when needed.
 | `device.writePacToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `device.writeIoProxToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `device.writeIdteckToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
+| `device.writeFdxbToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `slots.setSlotTagName(int index, String name, TagFrequency frequency)` | `void` |
 | `slots.getSlotTagName(int index, TagFrequency frequency)` | `String` |
 | `slots.deleteSlotInfo(int index, TagFrequency frequency)` | `void` |

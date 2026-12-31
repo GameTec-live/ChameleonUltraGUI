@@ -203,13 +203,22 @@ void main() {
           write({1, 2, 3, 4, 5}, {0, 0, 0, 0}, {{32, 32, 102, 102}})
           write({1, 2, 3, 4, 5}, nil, {{32, 32, 102, 102}})
         end
+        local frame = {150, 109, 128, 0, 3, 159, 0, 1, 18, 59, 0, 0, 0}
+        device.writeFdxbToT55XX(frame, {0, 0, 0, 0}, {{32, 32, 102, 102}})
+        device.writeFdxbToT55XX(frame, nil, {{32, 32, 102, 102}})
+        -- An FDX-B frame of another length is not sent
+        assert(not pcall(device.writeFdxbToT55XX, {1, 2, 3, 4, 5},
+          {0, 0, 0, 0}, {{32, 32, 102, 102}}))
       ''');
       const request = '01020304050000000020206666';
+      const fdxbRequest = '966d8000039f0001123b0000000000000020206666';
       expect(device.writes.map(bytesToHex), [
         for (var i = 0; i < 7; i++) ...[
           optIn ? '${request}02' : request,
           optIn ? '${request}01' : request,
         ],
+        optIn ? '${fdxbRequest}02' : fdxbRequest,
+        optIn ? '${fdxbRequest}01' : fdxbRequest,
       ]);
     });
   }

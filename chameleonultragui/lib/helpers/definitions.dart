@@ -121,6 +121,8 @@ enum ChameleonCommand {
   getT55xxWriteFeatures(3028),
   scanJablotronTag(3019),
   writeJablotronToT5577(3020),
+  scanFdxbTag(3024),
+  writeFdxbToT5577(3025),
   lfSniff(3031),
 
   mf1LoadBlockData(4000),
@@ -204,6 +206,9 @@ enum TagType {
   em410X32(102),
   em410X64(103),
   em410XElectra(104),
+  // The firmware reserves 105 for TAG_TYPE_FDXB but doesn't define it yet,
+  // because it doesn't emulate FDX-B. Keep this number equal to it.
+  fdxb(105),
   pac(150),
   viking(170),
   jablotron(180),
@@ -755,6 +760,99 @@ class IdteckCard extends LFCard {
 
   IdteckCard({
     super.type = TagType.idteck,
+    required super.uid,
+  });
+}
+
+/// FDX-B animal tag (ISO 11784/11785). The UID is the 13 bytes of frame data
+/// in the order they are sent: 8 bytes of identification code, 2 bytes of CRC
+/// and 3 bytes of trailer. Every field is sent LSB first.
+class FdxbCard extends LFCard {
+  static const int frameSize = 13;
+  static const int maxCountryCode = 1023;
+  static const int maxNationalCode = 274877906943; // 38 bits
+
+  // A field of the frame: [length] bits from stream bit [start], LSB first.
+  // Uses no bit operation on the result, so that 38 bits also work on the web.
+  int _field(int start, int length) {
+    var value = 0;
+    for (var bit = start + length - 1; bit >= start; bit--) {
+      value = value * 2 + ((uid[bit ~/ 8] >> (7 - bit % 8)) & 1);
+    }
+    return value;
+  }
+
+  static void _setField(Uint8List frame, int start, int length, int value) {
+    for (var bit = start; bit < start + length; bit++) {
+      final mask = 0x80 >> (bit % 8);
+      if (value % 2 == 1) {
+        frame[bit ~/ 8] |= mask;
+      } else {
+        frame[bit ~/ 8] &= ~mask;
+      }
+      value ~/= 2;
+    }
+  }
+
+  bool get isFrame => uid.length == frameSize;
+  int get nationalCode => _field(0, 38);
+  int get countryCode => _field(38, 10);
+  bool get hasDataBlock => _field(48, 1) == 1;
+  bool get isAnimal => _field(63, 1) == 1;
+  int get trailer => _field(80, 24);
+
+  /// The CRC a frame carries in bytes 8 and 9, high byte first.
+  bool get crcValid {
+    final crc = fdxbCrc16(uid.sublist(0, 8));
+    return uid[8] == crc >> 8 && uid[9] == crc & 0xFF;
+  }
+
+  /// Country and national code as the 3 and 12 digits printed on documents.
+  String get animalCode =>
+      '${countryCode.toString().padLeft(3, '0')} ${nationalCode.toString().padLeft(12, '0')}';
+
+  /// A frame for a country code and a national code, with the animal flag set
+  /// and the other fields of the identification code left at 0.
+  factory FdxbCard.fromFields({
+    required int countryCode,
+    required int nationalCode,
+  }) {
+    final frame = Uint8List(frameSize);
+    _setField(frame, 63, 1, 1);
+    return FdxbCard(uid: frame)
+        .withCodes(countryCode: countryCode, nationalCode: nationalCode);
+  }
+
+  /// This frame with another country and national code. Every other field is
+  /// kept and the CRC is computed again.
+  FdxbCard withCodes({required int countryCode, required int nationalCode}) {
+    RangeError.checkValueInInterval(
+        countryCode, 0, maxCountryCode, 'countryCode');
+    RangeError.checkValueInInterval(
+        nationalCode, 0, maxNationalCode, 'nationalCode');
+    final frame = Uint8List.fromList(uid);
+    _setField(frame, 0, 38, nationalCode);
+    _setField(frame, 38, 10, countryCode);
+    final crc = fdxbCrc16(frame.sublist(0, 8));
+    frame[8] = crc >> 8;
+    frame[9] = crc & 0xFF;
+    return FdxbCard(uid: frame);
+  }
+
+  @override
+  String toViewableString() =>
+      isFrame ? '$animalCode (${toString()})' : toString();
+
+  factory FdxbCard.fromBytes(Uint8List bytes) {
+    return FdxbCard(uid: bytes);
+  }
+
+  factory FdxbCard.fromUID(String uid) {
+    return FdxbCard.fromBytes(hexToBytes(uid));
+  }
+
+  FdxbCard({
+    super.type = TagType.fdxb,
     required super.uid,
   });
 }

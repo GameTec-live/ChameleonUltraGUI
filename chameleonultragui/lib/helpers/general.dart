@@ -166,6 +166,8 @@ String chameleonTagToString(TagType tag, AppLocalizations localizations) {
     return "Viking";
   } else if (tag == TagType.jablotron) {
     return "Jablotron";
+  } else if (tag == TagType.fdxb) {
+    return "FDX-B";
   } else if (tag == TagType.pac) {
     return "PAC/Stanley";
   } else if (tag == TagType.ioProx) {
@@ -466,7 +468,8 @@ List<TagType> getTagTypesByFrequency(TagFrequency frequency) {
       TagType.jablotron,
       TagType.pac,
       TagType.ioProx,
-      TagType.idteck
+      TagType.idteck,
+      TagType.fdxb
     ];
   }
 
@@ -584,6 +587,10 @@ LFCard getLFCardFromUID(TagType type, String uid) {
     return IdteckCard.fromUID(uid);
   }
 
+  if (type == TagType.fdxb) {
+    return FdxbCard.fromUID(uid);
+  }
+
   return EM410XCard.fromUID(uid, type: type);
 }
 
@@ -604,6 +611,8 @@ int uidSizeForLfTag(TagType type) {
     return 16;
   } else if (type == TagType.idteck) {
     return 8;
+  } else if (type == TagType.fdxb) {
+    return FdxbCard.frameSize;
   }
 
   return 0;
@@ -617,6 +626,25 @@ bool isEM410X(TagType type) {
     TagType.em410X64,
     TagType.em410XElectra
   ].contains(type);
+}
+
+// Tag types the firmware can put in a slot. It reads FDX-B and writes it to a
+// T55xx, but does not emulate it.
+bool isEmulatable(TagType type) {
+  return type != TagType.fdxb;
+}
+
+// CRC-16 of the 8 identification code bytes of an FDX-B frame: polynomial
+// 0x1021, initial value 0, over the bytes in the order they are sent.
+int fdxbCrc16(Uint8List idCode) {
+  int crc = 0;
+  for (var byte in idCode) {
+    crc ^= byte << 8;
+    for (int i = 0; i < 8; i++) {
+      crc = (crc & 0x8000) != 0 ? ((crc << 1) ^ 0x1021) & 0xFFFF : crc << 1;
+    }
+  }
+  return crc & 0xFFFF;
 }
 
 // Converts the 5 raw Jablotron bytes to the decimal card number via BCD.
