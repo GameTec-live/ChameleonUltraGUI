@@ -642,6 +642,7 @@ function chameleon.device.writeIdteckToT55XX(uid, newKey, oldKeys) end
 ---@param index integer
 ---@param name string
 ---@param frequency TagFrequency
+---@return boolean
 function chameleon.slots.setSlotTagName(index, name, frequency) end
 
 ---@param index integer

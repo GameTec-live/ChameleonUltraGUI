@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:chameleonultragui/bridge/chameleon.dart';
 import 'package:chameleonultragui/connector/serial_abstract.dart';
 import 'package:chameleonultragui/gui/page/read_card.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
@@ -378,6 +379,28 @@ AnimationSetting getAnimationModeType(int value) {
   } else {
     return AnimationSetting.none;
   }
+}
+
+// Sets a slot's name and tells the user when the device did not take it. The
+// slot then keeps the name it had. Returns whether the name was set.
+Future<bool> setSlotNameWithFeedback(
+    BuildContext context,
+    ChameleonCommunicator communicator,
+    int slot,
+    String name,
+    TagFrequency frequency) async {
+  // Looked up before the command: the page may be gone when it returns
+  ScaffoldMessengerState? messenger;
+  String? message;
+  if (context.mounted) {
+    messenger = ScaffoldMessenger.maybeOf(context);
+    message = AppLocalizations.of(context)?.slot_name_not_saved;
+  }
+  final saved = await communicator.setSlotTagName(slot, name, frequency);
+  if (!saved && messenger != null && message != null) {
+    messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
+  return saved;
 }
 
 Future<void> saveTag(CardSave tag, BuildContext context, bool bin) async {

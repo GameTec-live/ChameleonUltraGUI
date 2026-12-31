@@ -8,19 +8,23 @@ import 'package:chameleonultragui/helpers/definitions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logger/logger.dart';
 
-/// Records each frame and echoes it back so the command completes.
+/// Records each frame and echoes it back with [status], so the command
+/// completes. 0x68 is the firmware's STATUS_SUCCESS.
 class RecordingSerial extends EmulatorSerial {
-  RecordingSerial() : super(log: Logger(level: Level.off)) {
+  RecordingSerial({this.status = 0x68}) : super(log: Logger(level: Level.off)) {
     connected = true;
     device = ChameleonDevice.ultra;
   }
 
+  final int status;
   final frames = <Uint8List>[];
 
   @override
   Future<bool> write(Uint8List command, {bool firmware = false}) async {
     frames.add(command);
     final response = Uint8List.fromList(command);
+    response[4] = status >> 8;
+    response[5] = status & 255;
     response[8] = (-(response.sublist(2, 8).fold(0, (a, b) => a + b))) & 255;
     response[response.length - 1] =
         (-(response.sublist(0, response.length - 1).fold(0, (a, b) => a + b))) &
@@ -55,5 +59,19 @@ void main() {
     expect(utf8.decode(await sentName('${'a' * 31}漢')), 'a' * 31);
     expect(utf8.decode(await sentName('${'a' * 30}🔑')), 'a' * 30);
     expect(utf8.decode(await sentName('a' * 40)), 'a' * 32);
+  });
+
+  test('setSlotTagName tells whether the firmware took the name', () async {
+    Future<bool> named(int status) {
+      final serial = RecordingSerial(status: status);
+      return ChameleonCommunicator(serial.log, port: serial)
+          .setSlotTagName(3, 'Office door', TagFrequency.hf);
+    }
+
+    expect(await named(0x68), isTrue);
+    // STATUS_PAR_ERR, for a name the firmware refuses
+    expect(await named(0x60), isFalse);
+    // STATUS_FLASH_WRITE_FAIL
+    expect(await named(0x70), isFalse);
   });
 }
