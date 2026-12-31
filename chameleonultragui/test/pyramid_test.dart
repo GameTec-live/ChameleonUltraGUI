@@ -127,8 +127,8 @@ void main() {
     test('uses the command numbers of the firmware', () {
       expect(ChameleonCommand.scanPyramidTag.value, 3021);
       expect(ChameleonCommand.writePyramidToT5577.value, 3066);
-      expect(ChameleonCommand.setPyramidEmulatorID.value, 5044);
-      expect(ChameleonCommand.getPyramidEmulatorID.value, 5045);
+      expect(ChameleonCommand.setPyramidEmulatorID.value, 5900);
+      expect(ChameleonCommand.getPyramidEmulatorID.value, 5901);
     });
   });
 
@@ -158,7 +158,7 @@ void main() {
       expect(await _FakeCommunicator({}).readPyramid(), isNull);
     });
 
-    test('stores the frame of the slot with command 5044', () async {
+    test('stores the frame of the slot with command 5900', () async {
       final raw = hexToBytes(otherLayout);
       final communicator = _FakeCommunicator({
         ChameleonCommand.setPyramidEmulatorID: (ok, Uint8List(0)),
@@ -166,7 +166,7 @@ void main() {
 
       await communicator.setPyramidEmulatorID(raw);
 
-      expect(communicator.sent.single.$1.value, 5044);
+      expect(communicator.sent.single.$1.value, 5900);
       expect(communicator.sent.single.$2, raw);
     });
 
@@ -196,7 +196,7 @@ void main() {
       }
     });
 
-    test('reads the frame of the slot with command 5045', () async {
+    test('reads the frame of the slot with command 5901', () async {
       final raw = hexToBytes(standard26);
       final communicator = _FakeCommunicator({
         ChameleonCommand.getPyramidEmulatorID: (ok, raw),
@@ -204,7 +204,7 @@ void main() {
 
       final card = await communicator.getPyramidEmulatorID();
 
-      expect(communicator.sent.single.$1.value, 5045);
+      expect(communicator.sent.single.$1.value, 5901);
       expect(card.uid, raw);
     });
 

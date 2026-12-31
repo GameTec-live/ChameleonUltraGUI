@@ -194,8 +194,8 @@ enum ChameleonCommand {
 
   setIdteckEmulatorID(5012),
   getIdteckEmulatorID(5013),
-  setPyramidEmulatorID(5044),
-  getPyramidEmulatorID(5045);
+  setPyramidEmulatorID(5900),
+  getPyramidEmulatorID(5901);
 
   const ChameleonCommand(this.value);
   final int value;
