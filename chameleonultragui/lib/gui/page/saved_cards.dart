@@ -1383,17 +1383,20 @@ class SavedCardsPageState extends State<SavedCardsPage> {
                                           title: Text(
                                               localizations.select_save_format),
                                           actions: [
-                                            ElevatedButton(
-                                              onPressed: () async {
-                                                await saveTag(
-                                                    tag, context, true);
-                                                if (context.mounted) {
-                                                  Navigator.pop(context);
-                                                }
-                                              },
-                                              child: Text(localizations
-                                                  .save_as(".bin")),
-                                            ),
+                                            // A .bin of a card without a
+                                            // dump would be an empty file
+                                            if (getTagBinDump(tag).isNotEmpty)
+                                              ElevatedButton(
+                                                onPressed: () async {
+                                                  await saveTag(
+                                                      tag, context, true);
+                                                  if (context.mounted) {
+                                                    Navigator.pop(context);
+                                                  }
+                                                },
+                                                child: Text(localizations
+                                                    .save_as(".bin")),
+                                              ),
                                             ElevatedButton(
                                               onPressed: () async {
                                                 await saveTag(
