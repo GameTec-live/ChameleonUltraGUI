@@ -206,9 +206,9 @@ enum TagType {
   em410X32(102),
   em410X64(103),
   em410XElectra(104),
-  // The app's own number: the firmware reads and writes FDX-B but does not
-  // emulate it, so it has no tag type for it.
-  fdxb(110),
+  // The firmware reserves 105 for TAG_TYPE_FDXB but doesn't define it yet,
+  // because it doesn't emulate FDX-B. Keep this number equal to it.
+  fdxb(105),
   pac(150),
   viking(170),
   jablotron(180),

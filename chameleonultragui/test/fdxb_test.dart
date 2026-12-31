@@ -153,6 +153,8 @@ void main() {
   });
 
   test('FDX-B is an LF type that can be saved and written, not emulated', () {
+    // The number the firmware reserves for TAG_TYPE_FDXB; saved cards hold it
+    expect(TagType.fdxb.value, 105);
     expect(numberToChameleonTag(TagType.fdxb.value), TagType.fdxb);
     expect(chameleonTagToFrequency(TagType.fdxb), TagFrequency.lf);
     expect(getTagTypesByFrequency(TagFrequency.lf), contains(TagType.fdxb));
