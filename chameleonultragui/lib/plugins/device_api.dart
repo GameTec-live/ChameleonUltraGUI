@@ -208,14 +208,11 @@ extension _DeviceMethods on PluginApi {
           _writeT55xx(device.writeIoProxToT55XX, a),
       'device.writeIdteckToT55XX': (a) =>
           _writeT55xx(device.writeIdteckToT55XX, a),
-      'slots.setSlotTagName': (a) async {
-        await device.setSlotTagName(
-          a[0] as int,
-          a[1] as String,
-          TagFrequency.values.byName(a[2] as String),
-        );
-        return null;
-      },
+      'slots.setSlotTagName': (a) => device.setSlotTagName(
+            a[0] as int,
+            a[1] as String,
+            TagFrequency.values.byName(a[2] as String),
+          ),
       'slots.getSlotTagName': (a) async {
         return await device.getSlotTagName(
           a[0] as int,

@@ -275,11 +275,16 @@ class SlotEditMenuState extends State<SlotEditMenu> {
       }
     }
 
-    await appState.communicator!
-        .setSlotTagName(widget.slot, nameController.text, widget.frequency);
+    final named = await setSlotNameWithFeedback(context, appState.communicator!,
+        widget.slot, nameController.text, widget.frequency);
     await appState.communicator!.saveSlotData();
 
-    widget.update(nameController.text, widget.frequency, selectedType);
+    // A name the device refused is not shown
+    final name = named
+        ? nameController.text
+        : await appState.communicator!
+            .getSlotTagName(widget.slot, widget.frequency);
+    widget.update(name, widget.frequency, selectedType);
   }
 
   @override

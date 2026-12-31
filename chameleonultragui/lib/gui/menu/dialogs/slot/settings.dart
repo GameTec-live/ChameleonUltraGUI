@@ -5,6 +5,7 @@ import 'package:chameleonultragui/gui/menu/dialogs/slot/edit.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/slot/export.dart';
 import 'package:chameleonultragui/gui/menu/pages/dump_editor.dart';
 import 'package:chameleonultragui/helpers/definitions.dart';
+import 'package:chameleonultragui/helpers/general.dart';
 import 'package:chameleonultragui/helpers/mifare_classic/general.dart';
 import 'package:chameleonultragui/helpers/mifare_ultralight/general.dart';
 import 'package:chameleonultragui/helpers/slot_dump.dart';
@@ -278,14 +279,21 @@ class SlotSettingsState extends State<SlotSettings> {
                               }
                               await appState.communicator!
                                   .deleteSlotInfo(widget.slot, TagFrequency.hf);
-                              await appState.communicator!.setSlotTagName(
+                              final named = await setSlotNameWithFeedback(
+                                  context,
+                                  appState.communicator!,
                                   widget.slot,
                                   localizations.empty,
                                   TagFrequency.hf);
                               await appState.communicator!.saveSlotData();
+                              // A name the device refused is not shown
+                              final name = named
+                                  ? localizations.empty
+                                  : await appState.communicator!.getSlotTagName(
+                                      widget.slot, TagFrequency.hf);
 
                               setState(() {
-                                names.hf = localizations.empty;
+                                names.hf = name;
                                 slotTypes.hf = TagType.unknown;
                               });
 
@@ -365,14 +373,21 @@ class SlotSettingsState extends State<SlotSettings> {
                               }
                               await appState.communicator!
                                   .deleteSlotInfo(widget.slot, TagFrequency.lf);
-                              await appState.communicator!.setSlotTagName(
+                              final named = await setSlotNameWithFeedback(
+                                  context,
+                                  appState.communicator!,
                                   widget.slot,
                                   localizations.empty,
                                   TagFrequency.lf);
                               await appState.communicator!.saveSlotData();
+                              // A name the device refused is not shown
+                              final name = named
+                                  ? localizations.empty
+                                  : await appState.communicator!.getSlotTagName(
+                                      widget.slot, TagFrequency.lf);
 
                               setState(() {
-                                names.lf = localizations.empty;
+                                names.lf = name;
                                 slotTypes.lf = TagType.unknown;
                               });
 

@@ -143,7 +143,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
 
       setUploadState(100);
 
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.hf);
@@ -160,7 +162,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       await appState.communicator!.setSlotType(gridPosition, card.tag);
       await appState.communicator!.setDefaultDataToSlot(gridPosition, card.tag);
       await writeHf14a4SlotIdentity(appState.communicator!, card);
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.hf);
@@ -181,7 +185,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       await appState.communicator!
           .setDefaultDataToSlot(gridPosition, slotTagType);
       await appState.communicator!.setEM410XEmulatorID(hexToBytes(card.uid));
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.lf);
@@ -198,7 +204,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       await appState.communicator!.setDefaultDataToSlot(gridPosition, card.tag);
       await appState.communicator!.setHIDProxEmulatorID(
           hexToBytes(HIDCard.fromUID(card.uid).toString()));
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.lf);
@@ -214,7 +222,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       await appState.communicator!.setSlotType(gridPosition, card.tag);
       await appState.communicator!.setDefaultDataToSlot(gridPosition, card.tag);
       await appState.communicator!.setVikingEmulatorID(hexToBytes(card.uid));
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.lf);
@@ -230,7 +240,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       await appState.communicator!.setSlotType(gridPosition, card.tag);
       await appState.communicator!.setDefaultDataToSlot(gridPosition, card.tag);
       await appState.communicator!.setJablotronEmulatorID(hexToBytes(card.uid));
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.lf);
@@ -246,7 +258,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       await appState.communicator!.setSlotType(gridPosition, card.tag);
       await appState.communicator!.setDefaultDataToSlot(gridPosition, card.tag);
       await appState.communicator!.setPacEmulatorID(hexToBytes(card.uid));
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.lf);
@@ -262,7 +276,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       await appState.communicator!.setSlotType(gridPosition, card.tag);
       await appState.communicator!.setDefaultDataToSlot(gridPosition, card.tag);
       await appState.communicator!.setIoProxEmulatorID(hexToBytes(card.uid));
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.lf);
@@ -278,7 +294,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
       await appState.communicator!.setSlotType(gridPosition, card.tag);
       await appState.communicator!.setDefaultDataToSlot(gridPosition, card.tag);
       await appState.communicator!.setIdteckEmulatorID(hexToBytes(card.uid));
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.lf);
@@ -337,7 +355,9 @@ class SlotManagerPageState extends State<SlotManagerPage> {
 
       setUploadState(100);
 
-      await appState.communicator!.setSlotTagName(
+      await setSlotNameWithFeedback(
+          context,
+          appState.communicator!,
           gridPosition,
           (card.name.isEmpty) ? localizations.no_name : card.name,
           TagFrequency.hf);

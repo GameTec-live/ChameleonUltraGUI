@@ -363,7 +363,7 @@ do not implicitly change the reader mode; set it explicitly when needed.
 | `device.writePacToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `device.writeIoProxToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
 | `device.writeIdteckToT55XX(Uint8List uid, Uint8List? newKey, List<Uint8List> oldKeys)` | `void` |
-| `slots.setSlotTagName(int index, String name, TagFrequency frequency)` | `void` |
+| `slots.setSlotTagName(int index, String name, TagFrequency frequency)` | `bool` |
 | `slots.getSlotTagName(int index, TagFrequency frequency)` | `String` |
 | `slots.deleteSlotInfo(int index, TagFrequency frequency)` | `void` |
 | `slots.saveSlotData()` | `void` |
