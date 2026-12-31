@@ -380,25 +380,30 @@ AnimationSetting getAnimationModeType(int value) {
   }
 }
 
+// The bytes of a card's .bin export: the whole MIFARE Classic layout, or the
+// saved blocks one after another. Empty for a card saved without a dump, which
+// is every LF card.
+Uint8List getTagBinDump(CardSave tag) {
+  if (isMifareClassic(tag.tag)) {
+    return mfClassicGetExportBytes(
+        chameleonTagTypeGetMfClassicType(tag.tag), tag.data,
+        isEV1: chameleonTagSaveCheckForMifareClassicEV1(tag));
+  }
+
+  List<int> dump = [];
+  for (var block in tag.data) {
+    dump.addAll(block);
+  }
+  return Uint8List.fromList(dump);
+}
+
 Future<void> saveTag(CardSave tag, BuildContext context, bool bin) async {
   var localizations = AppLocalizations.of(context)!;
   if (bin) {
-    Uint8List tagDump;
-    if (isMifareClassic(tag.tag)) {
-      tagDump = mfClassicGetExportBytes(
-          chameleonTagTypeGetMfClassicType(tag.tag), tag.data,
-          isEV1: chameleonTagSaveCheckForMifareClassicEV1(tag));
-    } else {
-      List<int> dump = [];
-      for (var block in tag.data) {
-        dump.addAll(block);
-      }
-      tagDump = Uint8List.fromList(dump);
-    }
     await FilePicker.saveFile(
       dialogTitle: '${localizations.output_file}:',
       fileName: '${tag.name}.bin',
-      bytes: tagDump,
+      bytes: getTagBinDump(tag),
     );
   } else {
     var exportTag = tag;
