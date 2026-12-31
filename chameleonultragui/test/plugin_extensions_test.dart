@@ -198,7 +198,7 @@ void main() {
           device.writeEM410XtoT55XX, device.writeHIDProxToT55XX,
           device.writeVikingToT55XX, device.writeJablotronToT55XX,
           device.writePacToT55XX, device.writeIoProxToT55XX,
-          device.writeIdteckToT55XX,
+          device.writeIdteckToT55XX, device.writePyramidToT55XX,
         }) do
           write({1, 2, 3, 4, 5}, {0, 0, 0, 0}, {{32, 32, 102, 102}})
           write({1, 2, 3, 4, 5}, nil, {{32, 32, 102, 102}})
@@ -206,7 +206,7 @@ void main() {
       ''');
       const request = '01020304050000000020206666';
       expect(device.writes.map(bytesToHex), [
-        for (var i = 0; i < 7; i++) ...[
+        for (var i = 0; i < 8; i++) ...[
           optIn ? '${request}02' : request,
           optIn ? '${request}01' : request,
         ],
@@ -527,7 +527,7 @@ class _T55xxDevice extends ChameleonCommunicator {
     if (cmd.name.startsWith('write')) writes.add(data!);
     return ChameleonMessage(
       command: cmd.value,
-      status: 0x68,
+      status: cmd.name.startsWith('write') ? 0x40 : 0x68,
       data: switch (cmd) {
         ChameleonCommand.getDeviceCapabilities => Uint8List.fromList([
           if (optIn)
