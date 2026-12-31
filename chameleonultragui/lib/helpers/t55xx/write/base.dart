@@ -363,12 +363,9 @@ class BaseT55XXCardHelper extends AbstractWriteHelper {
       await communicator.writePyramidToT55XX(hexToBytes(card.uid),
           hexToBytes(newKey), _oldKeys,
           setPassword: _setPasswordFlag);
-      // T55xx gives no write acknowledgement, and the firmware's reader
-      // decodes a T55xx copy of a Pyramid card only rarely. So an answer
-      // to the read-back must match, and no answer is not a failure.
-      var newCard = await communicator.readPyramid();
-      return newCard == null ||
-          newCard.toString() == bytesToHexSpace(hexToBytes(card.uid));
+      await Future.delayed(const Duration(milliseconds: 500));
+      return await t55xxReadBack(
+          communicator.readPyramid, bytesToHexSpace(hexToBytes(card.uid)));
     }
 
     return false;

@@ -331,13 +331,13 @@ void main() {
       expect(await write.writeData(savedCard(), (_) {}), isFalse);
     });
 
-    test('is not failed by a read-back that decodes nothing', () async {
+    test('fails when the read-back does not find the tag', () async {
       final write = helper({
         ChameleonCommand.writePyramidToT5577: (tagOk, Uint8List(0)),
         ChameleonCommand.scanPyramidTag: (0x41, Uint8List(0)),
       });
 
-      expect(await write.writeData(savedCard(), (_) {}), isTrue);
+      expect(await write.writeData(savedCard(), (_) {}), isFalse);
     });
 
     test('fails when the firmware refuses the write', () async {
