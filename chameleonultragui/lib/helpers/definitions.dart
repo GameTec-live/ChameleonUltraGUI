@@ -281,10 +281,21 @@ enum ButtonConfig {
   cycleBackward(2),
   cloneUID(3),
   chargeStatus(4),
-  nfcFieldGenerator(5);
+  nfcFieldGenerator(5),
+  slot1(8),
+  slot2(9),
+  slot3(10),
+  slot4(11),
+  slot5(12),
+  slot6(13),
+  slot7(14),
+  slot8(15);
 
   const ButtonConfig(this.value);
   final int value;
+
+  // Slot (1-8) the button always selects, null for the other actions
+  int? get fixedSlot => value >= 8 ? value - 7 : null;
 }
 
 class CardData {
