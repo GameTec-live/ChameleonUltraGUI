@@ -351,19 +351,8 @@ class ChameleonLogFilter extends LogFilter {
 }
 
 ButtonConfig getButtonConfigType(int value) {
-  if (value == 1) {
-    return ButtonConfig.cycleForward;
-  } else if (value == 2) {
-    return ButtonConfig.cycleBackward;
-  } else if (value == 3) {
-    return ButtonConfig.cloneUID;
-  } else if (value == 4) {
-    return ButtonConfig.chargeStatus;
-  } else if (value == 5) {
-    return ButtonConfig.nfcFieldGenerator;
-  } else {
-    return ButtonConfig.disable;
-  }
+  return ButtonConfig.values.firstWhere((action) => action.value == value,
+      orElse: () => ButtonConfig.disable);
 }
 
 AnimationSetting getAnimationModeType(int value) {

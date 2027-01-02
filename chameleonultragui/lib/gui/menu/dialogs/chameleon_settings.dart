@@ -91,18 +91,6 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
     var appState = context.watch<ChameleonGUIState>();
     var localizations = AppLocalizations.of(context)!;
     var scaffoldMessenger = ScaffoldMessenger.of(context);
-    final buttonActions = [
-      localizations.disable,
-      localizations.forward,
-      localizations.backward,
-      localizations.clone_uid,
-      localizations.charge,
-      localizations.nfc_field_generator,
-    ]
-        .indexed
-        .map((item) => DropdownMenuItem(
-            value: getButtonConfigType(item.$1), child: Text(item.$2)))
-        .toList();
     final GlobalKey<FormState> formKey = GlobalKey<FormState>();
     final GlobalKey<FormState> wakeTimeFormKey = GlobalKey<FormState>();
     return FutureBuilder(
@@ -339,13 +327,9 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
                     Text("${localizations.button_x("A")}:",
                         textScaler: const TextScaler.linear(0.8)),
                     const SizedBox(height: 7),
-                    DropdownButton<ButtonConfig>(
-                        isExpanded: true,
-                        items: buttonActions,
+                    ButtonConfigSelector(
                         value: settings.aPress,
-                        onChanged: (ButtonConfig? mode) async {
-                          if (mode == null) return;
-
+                        onChanged: (ButtonConfig mode) async {
                           await appState.communicator!
                               .setButtonConfig(ButtonType.a, mode);
                           await appState.communicator!.saveSettings();
@@ -357,13 +341,9 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
                     Text("${localizations.button_x("B")}:",
                         textScaler: const TextScaler.linear(0.8)),
                     const SizedBox(height: 7),
-                    DropdownButton<ButtonConfig>(
-                        isExpanded: true,
-                        items: buttonActions,
+                    ButtonConfigSelector(
                         value: settings.bPress,
-                        onChanged: (ButtonConfig? mode) async {
-                          if (mode == null) return;
-
+                        onChanged: (ButtonConfig mode) async {
                           await appState.communicator!
                               .setButtonConfig(ButtonType.b, mode);
                           await appState.communicator!.saveSettings();
@@ -378,13 +358,9 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
                     Text("${localizations.button_x("A")}:",
                         textScaler: const TextScaler.linear(0.8)),
                     const SizedBox(height: 7),
-                    DropdownButton<ButtonConfig>(
-                        isExpanded: true,
-                        items: buttonActions,
+                    ButtonConfigSelector(
                         value: settings.aLongPress,
-                        onChanged: (ButtonConfig? mode) async {
-                          if (mode == null) return;
-
+                        onChanged: (ButtonConfig mode) async {
                           await appState.communicator!
                               .setLongButtonConfig(ButtonType.a, mode);
                           await appState.communicator!.saveSettings();
@@ -396,13 +372,9 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
                     Text("${localizations.button_x("B")}:",
                         textScaler: const TextScaler.linear(0.8)),
                     const SizedBox(height: 7),
-                    DropdownButton<ButtonConfig>(
-                        isExpanded: true,
-                        items: buttonActions,
+                    ButtonConfigSelector(
                         value: settings.bLongPress,
-                        onChanged: (ButtonConfig? mode) async {
-                          if (mode == null) return;
-
+                        onChanged: (ButtonConfig mode) async {
                           await appState.communicator!
                               .setLongButtonConfig(ButtonType.b, mode);
                           await appState.communicator!.saveSettings();
@@ -630,5 +602,64 @@ class ChameleonSettingsState extends State<ChameleonSettings> {
                 )));
           }
         });
+  }
+}
+
+/// Selects what a button does, with a second list for the slot number when the
+/// button always selects one given slot.
+class ButtonConfigSelector extends StatelessWidget {
+  final ButtonConfig value;
+  final void Function(ButtonConfig) onChanged;
+
+  const ButtonConfigSelector(
+      {super.key, required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    var localizations = AppLocalizations.of(context)!;
+    final actions = {
+      ButtonConfig.disable: localizations.disable,
+      ButtonConfig.cycleForward: localizations.forward,
+      ButtonConfig.cycleBackward: localizations.backward,
+      ButtonConfig.cloneUID: localizations.clone_uid,
+      ButtonConfig.chargeStatus: localizations.charge,
+      ButtonConfig.nfcFieldGenerator: localizations.nfc_field_generator,
+      // Stands for all fixed slots, the second list tells which one
+      ButtonConfig.slot1: localizations.select_slot,
+    };
+    final slots = ButtonConfig.values.where((mode) => mode.fixedSlot != null);
+
+    return Column(
+      children: [
+        DropdownButton<ButtonConfig>(
+            isExpanded: true,
+            items: actions.entries
+                .map((action) => DropdownMenuItem(
+                    value: action.key, child: Text(action.value)))
+                .toList(),
+            value: value.fixedSlot != null ? ButtonConfig.slot1 : value,
+            onChanged: (ButtonConfig? mode) {
+              if (mode == null) return;
+              // Choosing the same action again must not reset the slot
+              if (mode.fixedSlot != null && value.fixedSlot != null) return;
+
+              onChanged(mode);
+            }),
+        if (value.fixedSlot != null)
+          DropdownButton<ButtonConfig>(
+              isExpanded: true,
+              items: slots
+                  .map((mode) => DropdownMenuItem(
+                      value: mode,
+                      child: Text("${localizations.slot} ${mode.fixedSlot}")))
+                  .toList(),
+              value: value,
+              onChanged: (ButtonConfig? mode) {
+                if (mode == null) return;
+
+                onChanged(mode);
+              }),
+      ],
+    );
   }
 }
